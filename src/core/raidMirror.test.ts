@@ -22,9 +22,9 @@ import { createDefaultNetworkIsolationState } from './networkIsolation';
 import { createDefaultSensorGrid, createFullLucyFleetVessels } from './sensorMesh';
 import { createDefaultShadowSiState } from './shadowSiMigration';
 import { createDefaultEmergencyRecoveryState } from './emergencyRecovery';
-import type { EchoSpacetimeSystemState } from '../types/echoLinux';
+import type { ShadowSiSystemState } from '../types/systemState';
 
-function createFixtureState(fleetOnly = true): EchoSpacetimeSystemState {
+function createFixtureState(fleetOnly = true): ShadowSiSystemState {
   const now = '2026-12-06T12:00:00.000Z';
   const vessels = createFullLucyFleetVessels(now);
   const sensorGrid = createDefaultSensorGrid(now);
@@ -33,8 +33,8 @@ function createFixtureState(fleetOnly = true): EchoSpacetimeSystemState {
   const baseIsolation = createDefaultNetworkIsolationState(vessels, now);
 
   return {
-    osName: 'Linux Shadow SI v1.0.0',
-    version: 'SI-1.0.0',
+    osName: 'Linux Shadow SI v2.0.0',
+    version: 'SI-2.0.0',
     kernelVersion: '9.0.0-linux-shadow-si-v1-lucy01-rt',
     releaseInfo: {
       version: 'SI v1.0.0',
@@ -166,7 +166,7 @@ function createFixtureState(fleetOnly = true): EchoSpacetimeSystemState {
       lastAutonomousAction: 'OK',
     },
     vllmEngine: {
-      modelId: 'Lucy01-Shadow-SI-v1.0.0-Omni-405B-PL-EN',
+      modelId: 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN',
       hostShip: 'Lucy_01',
       apiEndpoint: 'http://lucy-01.leo.orbital:8000/v1/chat/completions',
       soleApiEngine: true,
@@ -183,8 +183,8 @@ function createFixtureState(fleetOnly = true): EchoSpacetimeSystemState {
       totalCommandsProcessed: 10,
       totalRootCommandsVerified: 5,
     },
-    unityEngine: {
-      engineName: 'Unreal Engine 5.5',
+    unrealEngine: {
+      engineName: 'Wizualizacja Three.js',
       version: '5.5.4',
       fps: 144,
       frameTimeMs: 6.94,
@@ -260,7 +260,7 @@ test('configureRaidMirrorOnHost & configureVllmFallbackChain promote Orbital_sta
   const fallbackConfigured = configureVllmFallbackChain(base, 'orbital_station', now);
   assert.equal(fallbackConfigured.vllmEngine.primaryHost, 'Orbital_station');
   assert.equal(fallbackConfigured.vllmEngine.fallbackHost, 'Lucy_01');
-  assert.equal(fallbackConfigured.vllmEngine.fallbackModelId, 'Lucy01-Shadow-SI-v1.0.0-Omni-405B-PL-EN');
+  assert.equal(fallbackConfigured.vllmEngine.fallbackModelId, 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN');
   assert.equal(fallbackConfigured.vllmEngine.failoverPolicy, 'PRIMARY_ORBITAL_STATION_FALLBACK_LUCY_01');
   assert.equal(fallbackConfigured.vllmEngine.fallbackActive, true);
 
@@ -327,7 +327,7 @@ test('reconcileAllSystemDirectives replays /root history chronologically and pre
   assert.equal(reconciled.vllmEngine.fallbackHost, 'Lucy_01');
   assert.equal(reconciled.vllmEngine.ramPinnedGb, 512);
   assert.equal(reconciled.vllmEngine.vramPinnedGb, 192);
-  assert.equal(reconciled.vllmEngine.throughputTokensPerSec, 1480);
+  assert.equal(reconciled.vllmEngine.throughputTokensPerSec, 1680);
   assert.equal(reconciled.fleet.vessels.length, 9);
   assert.equal(reconciled.meshHamachi?.totalPeers, 13);
 });

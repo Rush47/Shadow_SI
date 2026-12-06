@@ -4,7 +4,7 @@ import type {
   LucyMission,
   SensorGridState,
   TacticalSensorObject,
-} from '../types/echoLinux';
+} from '../types/systemState';
 
 interface SolarSystemMapProps {
   vessels: FleetVessel[];

@@ -215,7 +215,24 @@ export interface SpacetimeDuplexChatConfig {
   soleParticipantActive?: boolean;
 }
 
-export interface UnitySpacetimeEngineState {
+export interface NikolaAgentTask {
+  id: string;
+  prompt: string;
+  status: 'RUNNING' | 'SUCCEEDED' | 'BLOCKED';
+  createdAt: string;
+  completedAt?: string;
+  sessionId?: string;
+  result?: string;
+  error?: string;
+}
+
+export interface NikolaAgentState {
+  displayName: 'Nikola';
+  status: 'IDLE' | 'WORKING';
+  tasks: NikolaAgentTask[];
+}
+
+export interface UnrealSpacetimeEngineState {
   engineName: string;
   version: string;
   fps: number;
@@ -233,7 +250,7 @@ export interface LiveTelemetrySample {
   timestamp: string;
   reactorGw: number;
   neuralTops: number;
-  unityFps: number;
+  unrealFps: number;
   frameTimeMs: number;
   irqLatencyUs: number;
   shieldPct: number;
@@ -412,7 +429,7 @@ export interface SiDatabaseSource {
   recordsIndexed: string;
   vectorDimensions: number;
   latencyMs: number;
-  status: 'INDEXED_LIVE' | 'MIGRATED_RAG' | 'ISOLATED_LOCAL' | 'OFFLINE';
+  status: 'INDEXED_CONFIGURED' | 'MIGRATED_RAG' | 'ISOLATED_LOCAL' | 'OFFLINE';
   roleSummary: string;
 }
 
@@ -542,7 +559,7 @@ export interface PointSingularityState {
   manifesto: string;
 }
 
-export interface EchoSpacetimeSystemState {
+export interface ShadowSiSystemState {
   osName: string;
   version: string;
   kernelVersion: string;
@@ -584,7 +601,8 @@ export interface EchoSpacetimeSystemState {
     lastAutonomousAction: string;
   };
   vllmEngine: VllmShipRamEngineState;
-  unityEngine: UnitySpacetimeEngineState;
+  unrealEngine: UnrealSpacetimeEngineState;
+  nikolaAgent?: NikolaAgentState;
   linux: {
     hostname: string;
     currentUser: string;
@@ -601,3 +619,6 @@ export interface EchoSpacetimeSystemState {
   chat: SpacetimeDuplexChatConfig;
   telemetryHistory: LiveTelemetrySample[];
 }
+
+/** Kompatybilność dla starych modułów i testów. */
+export type EchoSpacetimeSystemState = ShadowSiSystemState;

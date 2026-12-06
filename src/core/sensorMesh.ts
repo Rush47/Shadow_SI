@@ -4,7 +4,7 @@ import type {
   TacticalSensorBand,
   TacticalSensorObject,
   VesselAutonomousAgent,
-} from '../types/echoLinux';
+} from '../types/systemState';
 
 export const ALL_SENSOR_BANDS: TacticalSensorBand[] = [
   'RADAR_LIDAR',
@@ -463,7 +463,7 @@ export function createDefaultSensorObjects(nowIso: string): TacticalSensorObject
       distanceAu: 0.011,
       signalStrengthPct: 96.8,
       classification: 'PRZYJAZNY',
-      telemetryNote: 'Pomiar wiatru słonecznego i rozbłysków klasy M przesyłany do jądra Linux Shadow v6.0.0.',
+      telemetryNote: 'Dane modelowane wiatru słonecznego i rozbłysków klasy M przesyłane do stanu Shadow SI v2.0.0.',
       angleOffsetRad: -2.25,
       orbitOffsetPx: 24,
       lastSweepAt: nowIso,

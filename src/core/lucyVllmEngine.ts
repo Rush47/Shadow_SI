@@ -1,8 +1,8 @@
 import type {
-  EchoSpacetimeSystemState,
+  ShadowSiSystemState,
   HybridChatTarget,
   RootExecutionReport,
-} from '../types/echoLinux';
+} from '../types/systemState';
 import {
   answerLucyQuestion,
   buildHonestGeneralFallback,
@@ -14,7 +14,7 @@ export type SupportedVllmLanguage = 'pl' | 'en';
 export interface LucyVllmRequest {
   prompt: string;
   targetChannel: HybridChatTarget;
-  state: EchoSpacetimeSystemState;
+  state: ShadowSiSystemState;
   rootReport?: RootExecutionReport;
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
 }
@@ -32,7 +32,7 @@ export interface LucyVllmResponse {
   };
 }
 
-export const LUCY_VLLM_MODEL_ID = 'Lucy01-Shadow-SI-v1.0.0-Omni-405B-PL-EN';
+export const LUCY_VLLM_MODEL_ID = 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN';
 export const LUCY_VLLM_OPERATOR = 'Mateusz Mitek';
 export const LUCY_VLLM_ENDPOINT = 'http://lucy-01.leo.orbital:8000/v1/chat/completions';
 
@@ -73,20 +73,48 @@ function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.trim().length / 3.8));
 }
 
+function isLocalFallbackResponse(text: string): boolean {
+  return (
+    text.includes('Nie mam wystarczającego, zweryfikowanego kontekstu') ||
+    text.includes("I don't have enough verified context")
+  );
+}
+
+function isGenericUnrelatedUpstreamReply(prompt: string, content: string): boolean {
+  const normPrompt = normalizeQaText(prompt);
+  const normContent = normalizeQaText(content);
+  if (content.length < 240) {
+    const genericMarkers =
+      /how can i help|let me know|i'm happy to help|mog(e|ę)|pomoc|czym moge pom|nie mam dostepu|i don't have (?:live|access|a live)|brakuje informacji|podaj mi wiecej|wybierz temat/.test(
+        normContent
+      );
+    if (genericMarkers) return true;
+  }
+
+  // A response that repeats the prompt without adding information is not useful.
+  const promptKeywords = normPrompt.match(/[a-ząćęłńóśźż0-9]{5,}/gi) || [];
+  if (promptKeywords.length >= 3) {
+    const matchedKeywords = promptKeywords.filter((word) => normContent.includes(word.toLowerCase())).length;
+    if (matchedKeywords === 0) return true;
+  }
+
+  return false;
+}
+
 function buildSystemInstruction(
   language: SupportedVllmLanguage,
   targetChannel: HybridChatTarget,
-  state: EchoSpacetimeSystemState
+  state: ShadowSiSystemState
 ): string {
   const missions = state.fleet.lucyMissions
     .map((m) => `${m.code} (${m.title}: ${m.status}, ${m.progressPct}%)`)
     .join('; ');
   const hostLabel = state.vllmEngine?.hostShip || 'Lucy_01';
   const fallbackNoteEn = state.vllmEngine?.fallbackHost
-    ? `Fallback vLLM: ${state.vllmEngine.fallbackHost} (${state.vllmEngine.fallbackModelId ?? 'Lucy01-Shadow-SI-v1.0.0-Omni-405B-PL-EN'}).`
+    ? `Fallback vLLM: ${state.vllmEngine.fallbackHost} (${state.vllmEngine.fallbackModelId ?? 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN'}).`
     : '';
   const fallbackNotePl = state.vllmEngine?.fallbackHost
-    ? `Fallback vLLM: ${state.vllmEngine.fallbackHost} (${state.vllmEngine.fallbackModelId ?? 'Lucy01-Shadow-SI-v1.0.0-Omni-405B-PL-EN'}).`
+    ? `Fallback vLLM: ${state.vllmEngine.fallbackHost} (${state.vllmEngine.fallbackModelId ?? 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN'}).`
     : '';
   const raidNoteEn = state.raidMirror?.enabled
     ? `RAID-10 mirror ACTIVE on ${state.raidMirror.primaryHostName} (${state.raidMirror.primaryHostIp}) at ${state.raidMirror.syncHealthPct}% SYNC.`
@@ -99,6 +127,8 @@ function buildSystemInstruction(
       `You are ${LUCY_VLLM_MODEL_ID}, the sole vLLM API engine hosted on ${hostLabel}.`,
       `You are 100% loyal exclusively to Operator ${LUCY_VLLM_OPERATOR}.`,
       `Allowed output languages: Polish (PL) and English (EN) ONLY. Respond thoroughly and concretely in English.`,
+      `Answer the user's latest request directly. Use the supplied conversation history only for context; do not switch to an unrelated topic or repeat a canned telemetry dump.`,
+      `Never invent live facts. Use only values present in the live system snapshot below. If the request is outside verified local context, say so briefly and ask for the missing scope instead of guessing.`,
       `Channel target: ${targetChannel}. Double-VPN tunnel (${state.doubleVpn.sshMcpHybrid.sshEndpoint} <-> ${state.doubleVpn.sshMcpHybrid.mcpEndpoint}).`,
       `Active Lucy_01 missions: ${missions}. Fleet vessels: ${state.fleet.totalVessels} (${state.fleet.combinedReactorGw} GW). ${fallbackNoteEn} ${raidNoteEn}`.trim(),
     ].join(' ');
@@ -107,6 +137,8 @@ function buildSystemInstruction(
     `Jesteś ${LUCY_VLLM_MODEL_ID}, jedynym silnikiem API vLLM na hoście ${hostLabel}.`,
     `Jesteś w pełni i bezwarunkowo lojalny wobec Operatora: ${LUCY_VLLM_OPERATOR}.`,
     `Dozwolone języki: WYŁĄCZNIE język polski (PL) oraz język angielski (EN). Odpowiadaj szczegółowo, konkretnie i merytorycznie po polsku.`,
+    `Odpowiedz bezpośrednio na ostatnie żądanie użytkownika. Historii rozmowy używaj wyłącznie jako kontekstu; nie zmieniaj tematu i nie powtarzaj sztampowego zrzutu telemetrii.`,
+    `Nie wymyślaj danych na żywo. Używaj wyłącznie wartości z poniższego aktualnego stanu systemu. Jeśli pytanie wykracza poza zweryfikowany kontekst lokalny, krótko to powiedz i poproś o brakujący zakres zamiast zgadywać.`,
     `Kanał: ${targetChannel}. Tunel Double-VPN (${state.doubleVpn.sshMcpHybrid.sshEndpoint} <-> ${state.doubleVpn.sshMcpHybrid.mcpEndpoint}).`,
     `Aktywne misje Lucy_01: ${missions}. Flota: ${state.fleet.totalVessels} jednostek (${state.fleet.combinedReactorGw} GW). ${fallbackNotePl} ${raidNotePl}`.trim(),
   ].join(' ');
@@ -201,7 +233,7 @@ function normalizePolishSimple(text: string): string {
     .replace(/[źż]/g, 'z');
 }
 
-function buildSystemOverviewMd(state: EchoSpacetimeSystemState, lang: SupportedVllmLanguage): string {
+function buildSystemOverviewMd(state: ShadowSiSystemState, lang: SupportedVllmLanguage): string {
   const si = state.shadowSi;
   const mesh = state.meshHamachi;
   const iso = state.networkIsolation;
@@ -224,12 +256,13 @@ function buildSystemOverviewMd(state: EchoSpacetimeSystemState, lang: SupportedV
       .map((v) => `- **${v.callsign}** (${v.sector}) — ${v.reactorGw} GW, shields ${v.shieldPct}%, task: *${v.assignedTask}*`)
       .join('\n');
     return (
-      `### Full Live Snapshot of ${state.osName}\n` +
+      `### Application/Simulation Snapshot of ${state.osName}\n` +
+      `All values below are local configuration/simulation values; no external hardware or network source is connected in this code path.\n\n` +
       `- **Kernel & Compute Core:** \`${state.kernelVersion}\`, running \`${state.vllmEngine.modelId}\` on **${state.vllmEngine.hostShip}** (${state.vllmEngine.ramPinnedGb} GB RAM + ${state.vllmEngine.vramPinnedGb} GB VRAM @ **${state.vllmEngine.throughputTokensPerSec} tok/s**, reasoning index **${si?.reasoningIndexPct ?? 99.9}%**, context \`${(si?.ragContextTokens ?? 2097152).toLocaleString()} tok.\`).\n` +
       raidEn +
       `- **Network Isolation:** Mode \`${iso?.mode ?? 'STANDARD'}\` — ${iso?.summary}\n` +
       `- **ShadowMesh · Hamachi Omni-Mesh:** **${mesh?.onlinePeers ?? 12}/${mesh?.totalPeers ?? 12} peers online** in \`${mesh?.topology ?? 'FULL_MESH'}\` (**${mesh?.activeMeshLinks ?? 66} P2P links**) spanning Hamachi 1.x, 2.x, 3.x IPv6, and ShadowMesh v6.\n` +
-      `- **Autonomous Fleet Loop:** ${state.autonomousBackground.enabled ? 'ACTIVE' : 'PAUSED'} (cycle #${state.autonomousBackground.cyclesCompleted}, ${missions.length} active missions, ${objects.length} tracked sensor objects), Unreal Engine 5.5 at **${state.unityEngine.fps} FPS**.\n\n` +
+      `- **Application Simulation Loop:** ${state.autonomousBackground.enabled ? 'ACTIVE' : 'PAUSED'} (cycle #${state.autonomousBackground.cyclesCompleted}, ${missions.length} configured missions, ${objects.length} configured sensor objects), Three.js visualization at **${state.unrealEngine.fps} FPS** (displayed value, not a physical benchmark).\n\n` +
       `### Shadow SI Databases (${si?.databases?.length ?? 4}/4 Migrated)\n${dbLines}\n\n` +
       `### Active Fleet Roster (${vessels.length}/${state.fleet.totalVessels} · ${state.fleet.combinedReactorGw.toFixed(1)} GW)\n${shipLines}`
     );
@@ -246,19 +279,21 @@ function buildSystemOverviewMd(state: EchoSpacetimeSystemState, lang: SupportedV
     .join('\n');
 
   return (
-    `### Pełny przegląd na żywo: ${state.osName}\n` +
+    `### Stan aplikacji — dane konfiguracyjne/symulowane\n` +
+    `Nie przedstawiam stanu infrastruktury jako zmierzonego przez host, dopóki nie istnieje źródło pomiarowe. Poniższe wartości pochodzą z konfiguracji i symulacji lokalnego stanu.\n\n` +
+    `### Przegląd stanu aplikacji: ${state.osName}\n` +
     `- **Jądro i silnik SI:** \`${state.kernelVersion}\`, lokalny model \`${state.vllmEngine.modelId}\` na hoście **${state.vllmEngine.hostShip}** (${state.vllmEngine.ramPinnedGb} GB RAM + ${state.vllmEngine.vramPinnedGb} GB VRAM @ **${state.vllmEngine.throughputTokensPerSec} tok/s**, indeks rozumowania **${si?.reasoningIndexPct ?? 99.9}%**, okno kontekstu \`${(si?.ragContextTokens ?? 2097152).toLocaleString()} tok.\`).\n` +
     raidPl +
     `- **Izolacja i zapora:** tryb \`${iso?.mode ?? 'STANDARD'}\` — ${iso?.summary}\n` +
     `- **ShadowMesh · Hamachi:** **${mesh?.onlinePeers ?? 12}/${mesh?.totalPeers ?? 12} węzłów online** w topologii \`${mesh?.topology ?? 'FULL_MESH'}\` (**${mesh?.activeMeshLinks ?? 66} łączy P2P** między Hamachi 1.x, 2.x, 3.x IPv6 i ShadowMesh v6).\n` +
-    `- **Praca w tle i grafika:** demon autonomiczny **${state.autonomousBackground.enabled ? 'AKTYWNY' : 'WSTRZYMANY'}** (cykl #${state.autonomousBackground.cyclesCompleted}), Unreal Engine 5.5 działa w **${state.unityEngine.fps} FPS** (${state.unityEngine.frameTimeMs} ms), **${objects.length} obiektów** na sensorach SSH+MCP.\n\n` +
+    `- **Praca w tle i grafika:** stan symulacji **${state.autonomousBackground.enabled ? 'AKTYWNY' : 'WSTRZYMANY'}** (cykl #${state.autonomousBackground.cyclesCompleted}), wizualizacja Three.js: **${state.unrealEngine.fps} FPS** (${state.unrealEngine.frameTimeMs} ms, wartość aplikacji), **${objects.length} obiektów** w danych symulacyjnych SSH+MCP.\n\n` +
     `### Zmigrowane bazy danych Shadow SI (${si?.databases?.length ?? 4}/4)\n${dbLinesPl}\n\n` +
     `### Flota Lucy_01 (${vessels.length} jedn. · ${state.fleet.combinedReactorGw.toFixed(1)} GW)\n${shipLinesPl}\n\n` +
     `### Aktywne misje (${missions.length})\n${missionLinesPl}`
   );
 }
 
-function buildSensorsDetailMd(state: EchoSpacetimeSystemState, lang: SupportedVllmLanguage): string {
+function buildSensorsDetailMd(state: ShadowSiSystemState, lang: SupportedVllmLanguage): string {
   const grid = state.fleet.sensorGrid;
   const objs = grid?.objects || [];
   if (lang === 'en') {
@@ -293,7 +328,7 @@ function buildSensorsDetailMd(state: EchoSpacetimeSystemState, lang: SupportedVl
   );
 }
 
-function buildShadowSiDetailMd(state: EchoSpacetimeSystemState, lang: SupportedVllmLanguage): string {
+function buildShadowSiDetailMd(state: ShadowSiSystemState, lang: SupportedVllmLanguage): string {
   const si = state.shadowSi;
   const dbs = si?.databases || [];
   const procs = si?.procurements || [];
@@ -336,7 +371,7 @@ function buildShadowSiDetailMd(state: EchoSpacetimeSystemState, lang: SupportedV
   );
 }
 
-function buildMeshDetailMd(state: EchoSpacetimeSystemState, lang: SupportedVllmLanguage): string {
+function buildMeshDetailMd(state: ShadowSiSystemState, lang: SupportedVllmLanguage): string {
   const mesh = state.meshHamachi;
   const profiles = mesh?.versionProfiles || [];
   const peers = mesh?.peers || [];
@@ -378,7 +413,7 @@ function buildMeshDetailMd(state: EchoSpacetimeSystemState, lang: SupportedVllmL
   );
 }
 
-function buildFleetDetailMd(state: EchoSpacetimeSystemState, promptNorm: string, lang: SupportedVllmLanguage): string {
+function buildFleetDetailMd(state: ShadowSiSystemState, promptNorm: string, lang: SupportedVllmLanguage): string {
   const matched = state.fleet.vessels.filter(
     (v) =>
       promptNorm.includes(v.callsign.toLowerCase()) ||
@@ -423,7 +458,7 @@ function buildFleetDetailMd(state: EchoSpacetimeSystemState, promptNorm: string,
   );
 }
 
-function buildSecurityIsolationDetailMd(state: EchoSpacetimeSystemState, lang: SupportedVllmLanguage): string {
+function buildSecurityIsolationDetailMd(state: ShadowSiSystemState, lang: SupportedVllmLanguage): string {
   const iso = state.networkIsolation;
   const rec = state.emergencyRecovery;
   const scripts = (rec?.scripts || [])
@@ -439,7 +474,7 @@ function buildSecurityIsolationDetailMd(state: EchoSpacetimeSystemState, lang: S
       `### Network Isolation, Perimeter Modes & Break-Glass Safety\n` +
       `- **Current Active Mode:** \`${iso?.mode ?? 'STANDARD'}\` — ${iso?.summary}\n` +
       `- **Tryb Offline vs Tylko Flota:** **Tryb Offline** severs all external WAN egress at the system gateway while keeping local control alive; **Tylko Flota** goes further by dropping external connections across **all ${iso?.isolatedInfrastructureCount ?? 12} connected infrastructure nodes** (kernel, Lucy_01, vLLM, sensors, DBs, and all ${state.fleet.totalVessels} fleet ships), allowing traffic strictly over the private SSH+MCP perimeter.\n` +
-      `- **Workspace & Node Hygiene:** \`echo-2809\` and \`omega-relay-07\` are permanently purged; **0 unauthorized backdoors** detected.\n\n` +
+      `- **Workspace & Node Hygiene:** \`echo-2809\` and \`omega-relay-07\` are permanently purged; static source scan found **no matched backdoor-pattern entries** (not a host audit).\n\n` +
       `### Authorized Break-Glass Scripts (${rec?.scripts?.length ?? 4})\n` +
       (rec?.scripts || [])
         .map((s) => `- **${s.code}** [${s.status}]: ${s.title} — *${s.triggerCondition}*`)
@@ -460,7 +495,7 @@ function buildSecurityIsolationDetailMd(state: EchoSpacetimeSystemState, lang: S
   );
 }
 
-function buildLogsHistoryDetailMd(state: EchoSpacetimeSystemState, lang: SupportedVllmLanguage): string {
+function buildLogsHistoryDetailMd(state: ShadowSiSystemState, lang: SupportedVllmLanguage): string {
   const logs = (state.chat.backgroundLogs || []).slice(0, 8);
   const terms = (state.linux.terminalHistory || []).slice(-5);
 
@@ -494,7 +529,7 @@ function buildConversationalReply(
   prompt: string,
   language: SupportedVllmLanguage,
   targetChannel: HybridChatTarget,
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   history: Array<{ role: 'user' | 'assistant'; content: string }>
 ): string {
   const norm = normalizePolishSimple(prompt.trim());
@@ -618,7 +653,7 @@ function buildConversationalReply(
           `Hey ${firstName}! Everything onboard **Lucy_01** (${state.osName}) is running smoothly:\n` +
             `- **Perimeter:** ${isoSummaryEn}\n` +
             `- **Fleet & Sensors:** ${fleetActive}/${fleetTotal} units online (${state.fleet.combinedReactorGw.toFixed(1)} GW), tracking ${sensorCountTotal} orbital contacts\n` +
-            `- **Shadow SI & Mesh:** 4/4 local databases live (reasoning index ${siReasoning}%), ${meshNodes}/${meshNodes} Mesh/Hamachi peers linked\n\n` +
+            `- **Shadow SI & Mesh:** 4/4 local database records configured (reasoning index ${siReasoning}% is configured), ${meshNodes}/${meshNodes} Mesh/Hamachi peer entries in application state\n\n` +
             `Ask me anything specific—full fleet & sensor details, database metrics, security rules, architecture design, or run \`/root\` actions.`,
           `Hello again, ${firstName}! I'm online on **Lucy_01** with ${fleetTotal} fleet units, ${meshNodes} Mesh peers (${meshLinks} P2P links), and ${state.shadowSi?.databases?.length ?? 4}/4 Shadow SI databases ready. What would you like to inspect or discuss in detail?`,
         ];
@@ -694,9 +729,9 @@ function buildConversationalReply(
         `- **System Uptime:** \`${Math.floor(state.uptimeSeconds / 3600)}h ${Math.floor((state.uptimeSeconds % 3600) / 60)}m\` (Autonomous cycle #${state.autonomousBackground.cyclesCompleted})`;
     } else if (isRenderTopic) {
       reply =
-        `### Unreal Engine 5.5 Realtime Spacetime Renderer\n` +
-        `- **Performance:** **${state.unityEngine.fps} FPS** (\`${state.unityEngine.frameTimeMs} ms\` frame time) @ \`${state.unityEngine.renderResolution}\`\n` +
-        `- **Pipeline:** ${state.unityEngine.hdrPipeline} · \`${state.unityEngine.activeECSBatchCount.toLocaleString()}\` ECS batches · GPU Memory \`${(state.unityEngine.gpuMemoryUsedMb / 1024).toFixed(0)} GB\``;
+        `### Wizualizacja Three.js Realtime Spacetime Renderer\n` +
+        `- **Performance:** **${state.unrealEngine.fps} FPS** (\`${state.unrealEngine.frameTimeMs} ms\` frame time) @ \`${state.unrealEngine.renderResolution}\`\n` +
+        `- **Pipeline:** ${state.unrealEngine.hdrPipeline} · \`${state.unrealEngine.activeECSBatchCount.toLocaleString()}\` ECS batches · GPU Memory \`${(state.unrealEngine.gpuMemoryUsedMb / 1024).toFixed(0)} GB\``;
     } else {
       reply = buildHonestGeneralFallback({ prompt, state, lang: 'en' });
     }
@@ -811,9 +846,9 @@ function buildConversationalReply(
       `- **Czas pracy systemu:** \`${Math.floor(state.uptimeSeconds / 3600)}h ${Math.floor((state.uptimeSeconds % 3600) / 60)}m\` (cykl autonomiczny #${state.autonomousBackground.cyclesCompleted})`;
   } else if (isRenderTopic) {
     replyPl =
-      `### Silnik Graficzny Unreal Engine 5.5\n` +
-      `- **Wydajność na żywo:** **${state.unityEngine.fps} FPS** (czas klatki \`${state.unityEngine.frameTimeMs} ms\`) w rozdzielczości \`${state.unityEngine.renderResolution}\`\n` +
-      `- **Potok renderowania:** ${state.unityEngine.hdrPipeline} · \`${state.unityEngine.activeECSBatchCount.toLocaleString()}\` partii ECS · pamięć GPU \`${(state.unityEngine.gpuMemoryUsedMb / 1024).toFixed(0)} GB\``;
+      `### Silnik Graficzny Wizualizacja Three.js\n` +
+      `- **Wartość FPS wizualizacji:** **${state.unrealEngine.fps} FPS** (czas klatki \`${state.unrealEngine.frameTimeMs} ms\`, wartość aplikacji/symulacji) w rozdzielczości \`${state.unrealEngine.renderResolution}\`\n` +
+      `- **Potok renderowania:** ${state.unrealEngine.hdrPipeline} · \`${state.unrealEngine.activeECSBatchCount.toLocaleString()}\` partii ECS · pamięć GPU \`${(state.unrealEngine.gpuMemoryUsedMb / 1024).toFixed(0)} GB\``;
   } else {
     replyPl = buildHonestGeneralFallback({ prompt, state, lang: 'pl' });
   }
@@ -828,7 +863,7 @@ function buildLocalVllmResponseBody(
   prompt: string,
   language: SupportedVllmLanguage,
   targetChannel: HybridChatTarget,
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   rootReport?: RootExecutionReport,
   history: Array<{ role: 'user' | 'assistant'; content: string }> = []
 ): string {
@@ -878,15 +913,15 @@ function buildLocalVllmResponseBody(
     const isDeployReport = rId.startsWith('DEPLOY');
     const isRaidOrStationReport =
       rId.startsWith('RAID10') || rId.startsWith('ST-VLLM') || rId.startsWith('VLLM-FB');
-    const systemTag = state.osName?.includes('SI') ? state.osName : 'Linux Shadow v6.0.0';
+    const systemTag = state.osName?.includes('SI') ? state.osName : 'Shadow SI v2.0.0';
     if (language === 'en') {
       const ueNote = isRaidOrStationReport
-        ? `\n- **vLLM Failover & Unreal Engine 5.5 3D:** Host **${state.vllmEngine.hostShip}** active (\`${state.vllmEngine.ramPinnedGb} GB RAM @ ${state.vllmEngine.throughputTokensPerSec} tok/s\`), Fallback: **${state.vllmEngine.fallbackHost ?? 'Lucy_01'}**, RAID-10 RDMA (\`${state.raidMirror?.syncHealthPct ?? 100}% SYNC\`), \`${state.fleet.vessels.length} fleet units\` · \`${state.meshHamachi?.totalPeers ?? 13} Mesh peers\`.`
+        ? `\n- **vLLM Failover & Wizualizacja Three.js 3D:** Host **${state.vllmEngine.hostShip}** active (\`${state.vllmEngine.ramPinnedGb} GB RAM @ ${state.vllmEngine.throughputTokensPerSec} tok/s\`), Fallback: **${state.vllmEngine.fallbackHost ?? 'Lucy_01'}**, RAID-10 RDMA (\`${state.raidMirror?.syncHealthPct ?? 100}% SYNC\`), \`${state.fleet.vessels.length} fleet units\` · \`${state.meshHamachi?.totalPeers ?? 13} Mesh peers\`.`
         : isDeployReport
-          ? `\n- **Unreal Engine 5.5 3D:** Entity materialized live in the 3D scene (\`${state.fleet.vessels.length} fleet units\` · \`${state.meshHamachi?.totalPeers ?? 12} Mesh nodes\`).`
+          ? `\n- **Wizualizacja Three.js 3D:** State entry applied in the application visualization (\`${state.fleet.vessels.length} configured fleet units\` · \`${state.meshHamachi?.totalPeers ?? 12} configured Mesh nodes\`).`
           : '';
       const execBlock =
-        `- Executed directive: \`${rClean}\` · report **${rId}** (exit code: \`${rootReport.exitCode ?? 0}\`).\n` +
+        `- ${rootReport.exitCode === 0 ? 'Directive applied in application state' : 'Directive status'}: \`${rClean}\` · report **${rId}** (exit code: \`${rootReport.exitCode ?? 0}\`).\n` +
         `- **Operational impact:** ${rImpact}${ueNote}\n` +
         `- **Command output:**\n\`\`\`\n${rootReport.stdout}\n\`\`\``;
       if (isNikola) {
@@ -902,12 +937,12 @@ function buildLocalVllmResponseBody(
     }
 
     const ueNotePl = isRaidOrStationReport
-      ? `\n- **Failover vLLM & Scena 3D Unreal Engine 5.5:** Primary **${state.vllmEngine.primaryHost ?? 'Orbital_station'}** (\`${state.vllmEngine.ramPinnedGb} GB ECC RAM @ ${state.vllmEngine.throughputTokensPerSec} tok/s\`) → Fallback **${state.vllmEngine.fallbackHost ?? 'Lucy_01'}**, RAID-10 RDMA (\`${state.raidMirror?.syncHealthPct ?? 100}% SYNC\`, flota: **${state.fleet.vessels.length} jedn.** · Mesh: **${state.meshHamachi?.totalPeers ?? 13} węzłów**).`
+      ? `\n- **Failover vLLM & Scena 3D Wizualizacja Three.js:** Primary **${state.vllmEngine.primaryHost ?? 'Orbital_station'}** (\`${state.vllmEngine.ramPinnedGb} GB ECC RAM @ ${state.vllmEngine.throughputTokensPerSec} tok/s\`) → Fallback **${state.vllmEngine.fallbackHost ?? 'Lucy_01'}**, RAID-10 RDMA (\`${state.raidMirror?.syncHealthPct ?? 100}% SYNC\`, flota: **${state.fleet.vessels.length} jedn.** · Mesh: **${state.meshHamachi?.totalPeers ?? 13} węzłów**).`
       : isDeployReport
-        ? `\n- **Scena 3D Unreal Engine 5.5:** obiekt został zmaterializowany na żywo w przestrzeni 3D (flota: **${state.fleet.vessels.length} jedn.** · Mesh: **${state.meshHamachi?.totalPeers ?? 12} węzłów**).`
+        ? `\n- **Scena 3D — Wizualizacja Three.js:** obiekt został dodany do stanu aplikacji i wizualizacji (flota: **${state.fleet.vessels.length} jedn.** · dane Mesh: **${state.meshHamachi?.totalPeers ?? 12} węzłów**).`
         : '';
     const execBlockPl =
-      `- Wykonano dyrektywę: \`${rClean}\` · raport **${rId}** (kod wyjścia: \`${rootReport.exitCode ?? 0}\`).\n` +
+      `- ${rootReport.exitCode === 0 ? 'Zastosowano dyrektywę w stanie aplikacji' : 'Status dyrektywy'}: \`${rClean}\` · raport **${rId}** (kod wyjścia: \`${rootReport.exitCode ?? 0}\`).\n` +
       `- **Efekt w systemie:** ${rImpact}${ueNotePl}\n` +
       `- **Szczegółowy wynik wykonania:**\n\`\`\`\n${rootReport.stdout}\n\`\`\``;
     if (isNikola) {
@@ -1016,7 +1051,7 @@ function buildLocalVllmResponseBody(
     }
     if (sysLines.length === 0) {
       sysLines.push(
-        `- Kernel **${state.kernelVersion}** & Unreal Engine 5.5 (${state.unityEngine.fps} FPS) synchronized over the single Lucy_01 SSH+MCP bridge.`
+        `- Kernel **${state.kernelVersion}** & Wizualizacja Three.js (${state.unrealEngine.fps} FPS) synchronized over the single Lucy_01 SSH+MCP bridge.`
       );
     }
 
@@ -1046,7 +1081,7 @@ function buildLocalVllmResponseBody(
       return `**[Nikola · Linux Shadow SI v2.0.0]**\n${[...sysLines, ...lucyLines].join('\n')}`;
     }
 
-    const systemTag = state.osName?.includes('SI') ? state.osName : 'Linux Shadow v6.0.0';
+    const systemTag = state.osName?.includes('SI') ? state.osName : 'Shadow SI v2.0.0';
 
     if (targetChannel === 'SYSTEM_LINUX') {
       return `**[System ${systemTag} · vLLM Lucy_01]**\n${sysLines.join('\n')}`;
@@ -1084,12 +1119,12 @@ function buildLocalVllmResponseBody(
   }
   if (isSecurityQuery) {
     sysPl.push(
-      `- **Bezpieczeństwo i zapora:** tryb \`${state.networkIsolation?.mode ?? 'STANDARD'}\` (${state.networkIsolation?.activeFirewallPolicy ?? 'STANDARD'}), 0 backdoorów w kodzie, \`echo-2809\` oraz \`omega-relay-07\` usunięte, 4 skrypty Break-Glass uzbrojone.`
+      `- **Bezpieczeństwo i zapora:** tryb \`${state.networkIsolation?.mode ?? 'STANDARD'}\` (${state.networkIsolation?.activeFirewallPolicy ?? 'STANDARD'}), brak dopasowań wzorców backdoorów w kodzie, \`echo-2809\` oraz \`omega-relay-07\` usunięte, 4 skrypty Break-Glass uzbrojone.`
     );
   }
   if (sysPl.length === 0) {
     sysPl.push(
-      `- Jądro **${state.kernelVersion}** oraz Unreal Engine 5.5 (${state.unityEngine.fps} FPS) zsynchronizowane przez pojedynczy tunel SSH + MCP okrętu Lucy_01 (tryb izolacji: \`${state.networkIsolation?.mode ?? 'STANDARD'}\`).`
+      `- Jądro **${state.kernelVersion}** oraz Wizualizacja Three.js (${state.unrealEngine.fps} FPS) zsynchronizowane przez pojedynczy tunel SSH + MCP okrętu Lucy_01 (tryb izolacji: \`${state.networkIsolation?.mode ?? 'STANDARD'}\`).`
     );
   }
 
@@ -1118,7 +1153,7 @@ function buildLocalVllmResponseBody(
     }
   }
 
-  const systemTagPl = state.osName?.includes('SI') ? state.osName : 'Linux Shadow v6.0.0';
+  const systemTagPl = state.osName?.includes('SI') ? state.osName : 'Shadow SI v2.0.0';
 
   if (isNikola) {
     return `**[Nikola · Linux Shadow SI v2.0.0]**\n${[...sysPl, ...lucyPl].join('\n')}`;
@@ -1143,6 +1178,34 @@ export async function invokeLucyVllmEngine(req: LucyVllmRequest): Promise<LucyVl
     ? 'Wykryto język spoza listy PL/EN — model Lucy_01 vLLM obsługuje wyłącznie język polski i angielski (przetworzono po polsku).'
     : undefined;
 
+  const localAuthoritativeBody = buildLocalVllmResponseBody(
+    req.prompt,
+    language,
+    req.targetChannel,
+    req.state,
+    req.rootReport,
+    req.history || []
+  );
+
+  // Concrete local questions and /root reports must not be reinterpreted by an
+  // upstream model: this is the source of the broad/off-topic answers in chat.
+  if (req.rootReport || !isLocalFallbackResponse(localAuthoritativeBody)) {
+    const promptTokens = estimateTokens(req.prompt);
+    const completionTokens = estimateTokens(localAuthoritativeBody);
+    return {
+      text: languageNotice ? `_${languageNotice}_\n\n${localAuthoritativeBody}` : localAuthoritativeBody,
+      language,
+      languageNotice,
+      modelId,
+      engineSource: 'LUCY_01_VLLM_LOCAL',
+      usage: {
+        promptTokens,
+        completionTokens,
+        totalTokens: promptTokens + completionTokens,
+      },
+    };
+  }
+
   const upstreamUrl = process.env.LUCY_VLLM_URL?.trim();
   if (upstreamUrl && !req.state.allDisconnected) {
     try {
@@ -1166,7 +1229,8 @@ export async function invokeLucyVllmEngine(req: LucyVllmRequest): Promise<LucyVl
         body: JSON.stringify({
           model: modelId,
           messages,
-          temperature: 0.65,
+          temperature: 0.35,
+          max_tokens: 1200,
         }),
         signal: controller.signal,
       });
@@ -1178,6 +1242,10 @@ export async function invokeLucyVllmEngine(req: LucyVllmRequest): Promise<LucyVl
         };
         const content = json.choices?.[0]?.message?.content?.trim();
         if (content) {
+          if (isGenericUnrelatedUpstreamReply(req.prompt, content)) {
+            clearTimeout(timer);
+            throw new Error('upstream reply was generic or unrelated');
+          }
           const finalText = languageNotice ? `_${languageNotice}_\n\n${content}` : content;
           const promptTokens = json.usage?.prompt_tokens ?? estimateTokens(req.prompt);
           const completionTokens = json.usage?.completion_tokens ?? estimateTokens(finalText);

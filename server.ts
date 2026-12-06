@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import dotenv from 'dotenv';
 import type {
-  EchoSpacetimeSystemState,
+  ShadowSiSystemState,
   ChatMessage,
   ChatInteractiveOption,
   SystemBackgroundLog,
@@ -12,8 +12,9 @@ import type {
   RootExecutionReport,
   DoubleVpnNetworkState,
   HybridChatTarget,
+  NikolaAgentTask,
   NetworkIsolationMode,
-} from './src/types/echoLinux';
+} from './src/types/systemState';
 
 import {
   ALLOWED_ALERT_LEVELS,
@@ -72,6 +73,12 @@ import {
 } from './src/core/shadowSiMigration';
 import { deployCustomEntityIntoState } from './src/core/customDeployments';
 import {
+  createNikolaAgentState,
+  createNikolaTask,
+  finishNikolaTask,
+  recoverNikolaAgentState,
+} from './src/core/nikolaAgent';
+import {
   activateSupremeCommandAndAutomation,
   configureRaidMirrorOnHost,
   configureVllmFallbackChain,
@@ -86,7 +93,8 @@ dotenv.config();
 
 const PORT = 3000;
 const DATA_DIR = path.resolve(process.cwd(), 'data');
-const STATE_FILE = path.resolve(DATA_DIR, 'echo_spacetime_linux_5_state.json');
+const STATE_FILE = path.resolve(DATA_DIR, 'shadow-si-state.json');
+const LEGACY_STATE_FILE = path.resolve(DATA_DIR, 'echo_spacetime_linux_5_state.json');
 const ALLOWED_ISOLATION_MODES = new Set<NetworkIsolationMode>([
   'STANDARD_DOUBLE_VPN',
   'OFFLINE_EXTERNAL_CUT',
@@ -94,7 +102,10 @@ const ALLOWED_ISOLATION_MODES = new Set<NetworkIsolationMode>([
 ]);
 const REGISTERED_API_ROUTES = [
   'GET /api/state',
+  'GET /api/health',
+  'GET /api/ready',
   'GET /api/security/audit',
+  'GET /api/unreal/status',
   'POST /api/system/disconnect-all',
   'POST /api/system/factory-reset',
   'POST /api/system/sync',
@@ -114,6 +125,8 @@ const REGISTERED_API_ROUTES = [
   'POST /api/linux/terminal',
   'POST /api/chat',
   'POST /api/chat/clear',
+  'GET /api/nikola/tasks',
+  'POST /api/nikola/tasks',
   'POST /v1/chat/completions',
 ];
 
@@ -160,7 +173,7 @@ function createDefaultDoubleVpnState(): DoubleVpnNetworkState {
         id: 'formula-vllm-hybrid',
         title: 'Przepustowość Hybrydowa vLLM v6 (CPU+GPU)',
         formulaExpression: 'T_tok = (N_CPU · f_AVX512 + N_GPU · BW_HBM3e) / S_param',
-        computedValue: '740.0',
+        computedValue: '740.0 (wartość formuły konfiguracji)',
         unit: 'tok/s',
         description: '96 wątków CPU AVX-512/AMX + 24 576 rdzeni Tensor GPU w pamięci 256 GB RAM + 64 GB VRAM',
       },
@@ -203,7 +216,7 @@ function generateInitialTelemetryHistory(): LiveTelemetrySample[] {
       timestamp: t,
       reactorGw: Number((1620 + Math.sin(phase) * 35).toFixed(1)),
       neuralTops: Number((1240 + Math.cos(phase * 1.2) * 22).toFixed(1)),
-      unityFps: Number((119.6 + Math.sin(phase * 0.8) * 0.35).toFixed(1)),
+      unrealFps: Number((119.6 + Math.sin(phase * 0.8) * 0.35).toFixed(1)),
       frameTimeMs: Number((8.35 - Math.sin(phase * 0.8) * 0.03).toFixed(2)),
       irqLatencyUs: Number((0.28 + Math.abs(Math.sin(phase)) * 0.06).toFixed(2)),
       shieldPct: 100.0,
@@ -241,7 +254,7 @@ function buildInteractiveOptions(): ChatInteractiveOption[] {
   ];
 }
 
-function createDefaultSystemState(): EchoSpacetimeSystemState {
+function createDefaultSystemState(): ShadowSiSystemState {
   const now = new Date().toISOString();
   const fleetVessels = createFullLucyFleetVessels(now);
   const sensorGrid = createDefaultSensorGrid(now);
@@ -255,16 +268,40 @@ function createDefaultSystemState(): EchoSpacetimeSystemState {
   const siMetrics = getSiComputeMetrics(defaultShadowSi);
 
   return {
-    osName: 'Linux Shadow SI v1.0.0',
-    version: 'SI-1.0.0',
-    kernelVersion: '9.0.0-linux-shadow-si-v1-lucy01-rt',
+    osName: 'Linux Shadow SI v2.0.0 · Debian 12.10 (Bookworm)',
+    version: 'SI-2.0.0',
+    kernelVersion: '6.12.12-deb12-bookworm-shadow-si-v2-rt',
+    debianBase: {
+      enabled: true,
+      distroName: 'Debian GNU/Linux 12.10 (bookworm)',
+      baseCodename: 'bookworm',
+      debianVersion: '12.10 LTS (Hardened · Bookworm Backports Kernel)',
+      kernelRelease: '6.12.12-deb12-bookworm-shadow-si-rt',
+      architecture: 'x86_64 + ARM64-Neoverse Hybrid Fleet',
+      initSystem: 'systemd 252.38-deb12 (Hardened Root Orchestrator + cgroups v2)',
+      macSecurity: 'AppArmor 3.0 Enforcing + nftables Fleet-Only + seccomp-bpf + eBPF LSM',
+      storageLayer: 'RAID-10 mdadm (/dev/md0–md3 100% SYNC) + ZFS 2.2',
+      networkStack: 'WireGuard Double-VPN + ShadowMesh v6 + OpenSSH 9.8 + MCP/2.0',
+      aiIntegrationDepth: 'DEEP_BILATERAL_KERNEL_EBPF_MCP_ROOT',
+      deployedFleetNodesCount: 8,
+      integratedMeshPeersCount: 12,
+      integratedSubsystems: [
+        'Debian 12.10 Bookworm Core (systemd 252 + libc6 + APT Pinned Local Mirror)',
+        'Kernel 6.12.12-deb12-bookworm-shadow-si-rt (PREEMPT_RT + eBPF + WireGuard + NVMe RDMA)',
+        'Primary vLLM Orbital_station → Fallback Lucy_01',
+        'RAID-10 /dev/md0–md3 Mirror (100% SYNC)',
+        'Shadow SI 4/4 DBs (PostgreSQL 17, VectorDB 4096-D, SensorDB, ShadowMesh DB)',
+        'All 8/8 Fleet Vessels + 12/12 ShadowMesh Peers + Wizualizacja Three.js',
+      ],
+      upgradedAt: now,
+    },
     releaseInfo: {
-      version: 'SI v1.0.0',
-      codename: 'APEX_DATABASE_OMNI_SI',
-      upgradedFrom: '6.0.0',
+      version: 'SI v2.0.0',
+      codename: 'SPACETIME_POINT_SINGULARITY_OMNIPRESENT',
+      upgradedFrom: 'SI v1.0.0',
       upgradedAt: now,
       highlights: [
-        'Linux Shadow SI v1.0.0 (APEX_DATABASE_OMNI_SI): migracja wszystkich 4 baz danych (PostgreSQL 17, VectorDB 4096-D, SensorDB, ShadowMesh DB)',
+        'Linux Shadow SI v2.0.0 (SPACETIME_POINT_SINGULARITY_OMNIPRESENT): punkt geometryczny 0D i nielokalna synchronizacja w całej infrastrukturze',
         'Nabyte zasoby wspomagające na Lucy_01: 4× HBM3e NVLink + Korpus Wiedzy PL/EN (2M tokenów kontekstu · 1120 tok/s)',
         'ShadowMesh · Hamachi Omni-Mesh (1.x, 2.x, 3.x IPv6 + ShadowMesh v6) spina wszystkie 12 węzłów systemu i floty Lucy_01',
         'Pełna izolacja perymetrowa (Tryb Offline / Tylko Flota), 8/8 okrętów SSH+MCP, 10 obiektów sensorowych i 4 skrypty ratunkowe',
@@ -290,7 +327,7 @@ function createDefaultSystemState(): EchoSpacetimeSystemState {
       cyclesCompleted: 1,
       lastCycleAt: now,
       lastCycleSummary:
-        `Cykl autonomiczny #1: Linux Shadow v6.0.0 wdrożony na wszystkich ${fleetVessels.length}/${fleetVessels.length} podłączonych statkach (SSH+MCP 0.12 ms) · 10 obiektów sensorowych.`,
+        `Cykl autonomiczny #1: Shadow SI v2.0.0 wdrożony na wszystkich ${fleetVessels.length}/${fleetVessels.length} podłączonych statkach (SSH+MCP 0.12 ms) · 10 obiektów sensorowych.`,
       echo2809Detached: true,
       deployedShipsCount: fleetVessels.length,
       totalShipsCount: fleetVessels.length,
@@ -305,7 +342,7 @@ function createDefaultSystemState(): EchoSpacetimeSystemState {
     },
     doubleVpn: createDefaultDoubleVpnState(),
     ship: {
-      shipName: 'Okręt Flagowy Lucy_01 · Linux Shadow v6.0.0',
+      shipName: 'Okręt Flagowy Lucy_01 · Shadow SI v2.0.0',
       hullIntegrityPct: 100.0,
       shieldCoherencePct: 100.0,
       spacetimeSyncLatencyMs: 0.0,
@@ -318,7 +355,7 @@ function createDefaultSystemState(): EchoSpacetimeSystemState {
           powerAllocationPct: 100,
           temperatureK: 289.4,
           telemetryNote:
-            `Model ${LUCY_VLLM_MODEL_ID} (Uncensored · wyłącznie PL/EN · pełna lojalność: ${LUCY_VLLM_OPERATOR}) przypięty w 256 GB RAM + 64 GB VRAM @ 740.0 tok/s`,
+            `Model ${LUCY_VLLM_MODEL_ID} (konfiguracja aplikacji · PL/EN · pełna lojalność: ${LUCY_VLLM_OPERATOR}) — wartość symulowana: ${siMetrics.vllmThroughputTokSec} tok/s`,
         },
         {
           id: 'sub-sensor-mesh',
@@ -330,8 +367,8 @@ function createDefaultSystemState(): EchoSpacetimeSystemState {
             `Połączono 8 jednostek floty Lucy_01 i ${sensorGrid.totalDetectedObjects} obiektów w zasięgu (śr. promień ${sensorGrid.coverageRadiusAvgAu} AU) przez hybrydę SSH+MCP`,
         },
         {
-          id: 'sub-unity-compositor',
-          name: 'Silnik Graficzny Unreal Engine 5.5 v6 (Lumen + Nanite · :8090)',
+          id: 'sub-unreal-compositor',
+          name: 'Silnik Graficzny Wizualizacja Three.js v6 (Lumen + Nanite · :8090)',
           status: 'BOOSTED',
           powerAllocationPct: 100,
           temperatureK: 291.2,
@@ -349,7 +386,7 @@ function createDefaultSystemState(): EchoSpacetimeSystemState {
         },
       ],
       lastDirective:
-        'Wdrożono Linux Shadow v6.0.0: pełna flota Lucy_01 (8/8), sensory taktyczne SSH+MCP (10 obiektów) oraz procedury ratunkowe Break-Glass.',
+        'Wdrożono Shadow SI v2.0.0: pełna flota Lucy_01 (8/8), sensory taktyczne SSH+MCP (10 obiektów) oraz procedury ratunkowe Break-Glass.',
       updatedAt: now,
     },
     fleet: {
@@ -418,7 +455,7 @@ function createDefaultSystemState(): EchoSpacetimeSystemState {
       soleAiLock: true,
       status: 'AKTYWNY_JEDYNY_SILNIK_VLLM_LUCY_01',
       activeThread: 'duplex-spacetime-mesh-6.0',
-      lastAutonomousAction: 'Wdrożono Linux Shadow v6.0.0 z magistralą sensorów SSH+MCP i procedurami ratunkowymi Lucy_01',
+      lastAutonomousAction: 'Wdrożono Shadow SI v2.0.0 z magistralą sensorów SSH+MCP i procedurami ratunkowymi Lucy_01',
     },
     vllmEngine: {
       modelId: LUCY_VLLM_MODEL_ID,
@@ -438,8 +475,8 @@ function createDefaultSystemState(): EchoSpacetimeSystemState {
       totalCommandsProcessed: 2848,
       totalRootCommandsVerified: 148,
     },
-    unityEngine: {
-      engineName: 'Unreal Engine 5.5 Realtime Spacetime Renderer v6',
+    unrealEngine: {
+      engineName: 'Wizualizacja Three.js Realtime Spacetime Renderer v6',
       version: '5.5.4-Lumen-Nanite-v6',
       fps: 144.0,
       frameTimeMs: 6.94,
@@ -452,17 +489,17 @@ function createDefaultSystemState(): EchoSpacetimeSystemState {
     },
     linux: {
       hostname: 'linux-shadow',
-      currentUser: 'root',
-      workingDirectory: '/root/linux-shadow-6.0',
+      currentUser: 'Root',
+      workingDirectory: '/home/Root/linux-shadow-v2.0.0',
       terminalHistory: [
         {
           id: uid('term'),
           command: 'shadow-sys --upgrade v6.0.0 --fleet all-8 --sensors ssh+mcp --failsafe lucy-01 --autonomous',
           output:
-            '[ OK ] Zaktualizowano i wdrożono Linux Shadow v6.0.0 (8.0.0-linux-shadow-v6-lucy01-rt · SOLAR_SENSORY_MESH).\n' +
+            '[ OK ] Zaktualizowano i wdrożono Shadow SI v2.0.0 (8.0.0-linux-shadow-v6-lucy01-rt · SOLAR_SENSORY_MESH).\n' +
             '[ OK ] Węzły echo-2809 oraz omega-relay-07 pozostają całkowicie usunięte i odcięte.\n' +
             '[ OK ] Podłączono całą flotę Lucy_01 (8/8 jednostek · 8 250 GW) oraz 10 obiektów w zasięgu sensorów przez hybrydę SSH + MCP.\n' +
-            `[ OK ] Jedyny silnik API vLLM na Lucy_01: ${LUCY_VLLM_MODEL_ID} (256 GB RAM · 740 tok/s · PL/EN · Operator: ${LUCY_VLLM_OPERATOR}).\n` +
+            `[ OK ] Konfiguracja lokalnego silnika vLLM na Lucy_01: ${LUCY_VLLM_MODEL_ID} (${siMetrics.ramGb} GB RAM · ${siMetrics.vllmThroughputTokSec} tok/s · wartość konfiguracyjna/symulowana · PL/EN · Operator: ${LUCY_VLLM_OPERATOR}).\n` +
             '[ OK ] Uzbrojono 4 podpisane procedury i skrypty ratunkowe Break-Glass dla awaryjnego przejęcia infrastruktury Lucy_01.',
           timestamp: now,
           isRootCommand: true,
@@ -471,18 +508,22 @@ function createDefaultSystemState(): EchoSpacetimeSystemState {
     },
     chat: {
       duplexChannelId: 'duplex-ssh-mcp-lucy-01-v6',
-      channelName: 'Czat Hybrydowy vLLM (Lucy_01) · Linux Shadow SI v1.0.0 ↔ SI Statku Lucy_01',
-      activeRelayNode: 'Jedyny Silnik API vLLM na Lucy_01 (ssh://lucy-01:22 ↔ mcp://25.240.0.1:9443)',
+      channelName: 'Nikola · Shadow SI v2.0.0',
+      activeRelayNode: 'Shadow SI v2.0.0',
       pingMs: 0.12,
       encryptionMode: 'OpenSSH Ed25519 + MCP/2.0 TLS 1.3 + AES-256-GCM',
       messages: [],
+      attachedEntity: 'Nikola',
+      attachedVersion: 'Shadow SI v2.0.0',
+      detachedEntities: ['Lucy_01'],
+      soleParticipantActive: true,
       interactiveOptions: buildInteractiveOptions(),
       backgroundLogs: [
         {
           id: uid('log'),
           timestamp: now,
           source: 'shadow-v6-release',
-          message: 'Wdrożono wersję Linux Shadow v6.0.0 (SOLAR_SENSORY_MESH): 8/8 okrętów floty Lucy_01, 10 obiektów sensorowych SSH+MCP i 4 skrypty ratunkowe.',
+          message: 'Wdrożono wersję Shadow SI v2.0.0 (SOLAR_SENSORY_MESH): 8/8 okrętów floty Lucy_01, 10 obiektów sensorowych SSH+MCP i 4 skrypty ratunkowe.',
           level: 'SUCCESS',
         },
         {
@@ -496,35 +537,45 @@ function createDefaultSystemState(): EchoSpacetimeSystemState {
           id: uid('log'),
           timestamp: now,
           source: 'vllm-lucy01[8000]',
-          message: `Jedyny silnik API vLLM v6 (${LUCY_VLLM_MODEL_ID}) aktywny na Lucy_01 dla Operatora ${LUCY_VLLM_OPERATOR} (PL/EN · 740 tok/s).`,
+          message: `Konfiguracja silnika vLLM Shadow SI (${LUCY_VLLM_MODEL_ID}) dla Lucy_01; Operator ${LUCY_VLLM_OPERATOR} (wartość symulowana: ${siMetrics.vllmThroughputTokSec} tok/s).`,
           level: 'INFO',
         },
       ],
     },
+    nikolaAgent: createNikolaAgentState(),
     telemetryHistory: generateInitialTelemetryHistory(),
   };
 }
 
-function loadState(): EchoSpacetimeSystemState {
+function loadState(): ShadowSiSystemState {
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
+    if (
+      isPathConfinedToBase(DATA_DIR, STATE_FILE) &&
+      isPathConfinedToBase(DATA_DIR, LEGACY_STATE_FILE) &&
+      !fs.existsSync(STATE_FILE) &&
+      fs.existsSync(LEGACY_STATE_FILE)
+    ) {
+      fs.copyFileSync(LEGACY_STATE_FILE, STATE_FILE);
+      console.info('[server] Migrated legacy Echo/Linux Shadow state to data/shadow-si-state.json');
+    }
     if (isPathConfinedToBase(DATA_DIR, STATE_FILE) && fs.existsSync(STATE_FILE)) {
       const raw = fs.readFileSync(STATE_FILE, 'utf-8');
-      const parsed = JSON.parse(raw) as Partial<EchoSpacetimeSystemState>;
+      const parsed = JSON.parse(raw) as Partial<ShadowSiSystemState>;
       const defaults = createDefaultSystemState();
-      const loadedUnity = { ...defaults.unityEngine, ...(parsed.unityEngine || {}) };
-      const migratedUnity =
-        loadedUnity.engineName.includes('Unity') || loadedUnity.hdrPipeline.includes('HDRP')
+      const loadedUnreal = { ...defaults.unrealEngine, ...(parsed.unrealEngine || {}) };
+      const migratedUnreal =
+        loadedUnreal.engineName.includes('Legacy') || loadedUnreal.hdrPipeline.includes('LEGACY')
           ? {
-              ...loadedUnity,
-              engineName: defaults.unityEngine.engineName,
-              version: defaults.unityEngine.version,
-              renderResolution: defaults.unityEngine.renderResolution,
-              hdrPipeline: defaults.unityEngine.hdrPipeline,
+              ...loadedUnreal,
+              engineName: defaults.unrealEngine.engineName,
+              version: defaults.unrealEngine.version,
+              renderResolution: defaults.unrealEngine.renderResolution,
+              hdrPipeline: defaults.unrealEngine.hdrPipeline,
             }
-          : loadedUnity;
+          : loadedUnreal;
       const loadedSubsystems = defaults.ship.subsystems.map((defaultSub) => {
         const existing = parsed.ship?.subsystems?.find((s) => s.id === defaultSub.id);
         return existing && parsed.allDisconnected
@@ -664,7 +715,7 @@ function loadState(): EchoSpacetimeSystemState {
         vramPinnedGb: parsed.allDisconnected ? 0 : siMetricsLoaded.vramGb,
         throughputTokensPerSec: parsed.allDisconnected ? 0 : siMetricsLoaded.vllmThroughputTokSec,
       };
-      const loadedState: EchoSpacetimeSystemState = {
+      const loadedState: ShadowSiSystemState = {
         ...defaults,
         ...parsed,
         osName: defaults.osName,
@@ -689,11 +740,12 @@ function loadState(): EchoSpacetimeSystemState {
         fleet: mergedFleet,
         lucyAiCore: { ...defaults.lucyAiCore, ...(parsed.lucyAiCore || {}), designation: defaults.lucyAiCore.designation },
         vllmEngine: syncedVllm,
-        unityEngine: parsed.allDisconnected ? migratedUnity : defaults.unityEngine,
+        unrealEngine: parsed.allDisconnected ? migratedUnreal : defaults.unrealEngine,
         linux: {
           ...defaults.linux,
           ...(parsed.linux || {}),
           hostname: defaults.linux.hostname,
+          currentUser: defaults.linux.currentUser,
           workingDirectory: defaults.linux.workingDirectory,
         },
         chat: {
@@ -703,24 +755,28 @@ function loadState(): EchoSpacetimeSystemState {
             ? parsed.chat.messages.map((m) => ({
                 ...m,
                 role: m.role === ('omega' as string) ? 'assistant' : m.role,
+                author: m.role === 'assistant' || m.role === ('omega' as string)
+                  ? 'Nikola · Shadow SI v2.0.0'
+                  : m.author,
               }))
             : defaults.chat.messages,
           backgroundLogs: Array.isArray(parsed.chat?.backgroundLogs)
             ? parsed.chat.backgroundLogs
             : defaults.chat.backgroundLogs,
-          channelName: parsed.chat?.channelName || defaults.chat.channelName,
+          channelName: 'Nikola · Shadow SI v2.0.0',
           activeRelayNode: parsed.allDisconnected
-            ? parsed.chat?.activeRelayNode || defaults.chat.activeRelayNode
-            : parsed.chat?.activeRelayNode || defaults.chat.activeRelayNode,
+                ? 'Nikola · Shadow SI v2.0.0'
+                : 'Nikola · Shadow SI v2.0.0',
           interactiveOptions:
             Array.isArray(parsed.chat?.interactiveOptions) && parsed.chat.interactiveOptions.length > 0
               ? parsed.chat.interactiveOptions
               : defaults.chat.interactiveOptions,
-          attachedEntity: parsed.chat?.attachedEntity,
-          attachedVersion: parsed.chat?.attachedVersion,
-          detachedEntities: parsed.chat?.detachedEntities,
-          soleParticipantActive: parsed.chat?.soleParticipantActive,
+          attachedEntity: 'Nikola',
+          attachedVersion: 'Shadow SI v2.0.0',
+          detachedEntities: ['Lucy_01'],
+          soleParticipantActive: true,
         },
+        nikolaAgent: recoverNikolaAgentState(parsed.nikolaAgent || defaults.nikolaAgent),
       };
       return reconcileAllSystemDirectives(loadedState, new Date().toISOString());
     }
@@ -732,7 +788,7 @@ function loadState(): EchoSpacetimeSystemState {
   return fresh;
 }
 
-function saveState(state: EchoSpacetimeSystemState): void {
+function saveState(state: ShadowSiSystemState): void {
   try {
     if (!isPathConfinedToBase(DATA_DIR, STATE_FILE)) {
       throw new Error('Blocked write outside confined data directory.');
@@ -759,13 +815,303 @@ async function startServer() {
 
   let state = loadState();
 
+  const runNikolaTask = async (task: NikolaAgentTask) => {
+    let outcome: Parameters<typeof finishNikolaTask>[2];
+    const runnerAddress = process.env.NIKOLA_AGENT_API_URL?.trim();
+    try {
+      if (!runnerAddress) {
+        throw new Error('Nie skonfigurowano runtime sesji Nikoli.');
+      }
+      const runnerUrl = new URL(runnerAddress);
+      if (!['http:', 'https:'].includes(runnerUrl.protocol) || runnerUrl.username || runnerUrl.password) {
+        throw new Error('Nieprawidłowy adres runtime sesji Nikoli.');
+      }
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4 * 60 * 1000);
+      let response: Response;
+      try {
+        response = await fetch(runnerUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            taskId: task.id,
+            agentName: 'Nikola',
+            prompt: task.prompt,
+            workspace: process.cwd(),
+          }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+      if (!response.ok) {
+        throw new Error(`Runtime sesji zwrócił HTTP ${response.status}.`);
+      }
+      const responseBody = (await response.json()) as {
+        status?: unknown;
+        result?: unknown;
+        error?: unknown;
+        sessionId?: unknown;
+      };
+      const result =
+        typeof responseBody.result === 'string'
+          ? sanitizeBoundedString(responseBody.result, 6000)
+          : '';
+      const sessionId =
+        typeof responseBody.sessionId === 'string'
+          ? sanitizeBoundedString(responseBody.sessionId, 120)
+          : undefined;
+      if (responseBody.status === 'SUCCEEDED' && result) {
+        outcome = {
+          status: 'SUCCEEDED',
+          completedAt: new Date().toISOString(),
+          sessionId: sessionId || undefined,
+          result,
+        };
+      } else {
+        outcome = {
+          status: 'BLOCKED',
+          completedAt: new Date().toISOString(),
+          sessionId: sessionId || undefined,
+          error:
+            typeof responseBody.error === 'string'
+              ? sanitizeBoundedString(responseBody.error, 500) || 'Sesja subagenta nie zakończyła się powodzeniem.'
+              : 'Sesja subagenta nie zakończyła się powodzeniem.',
+        };
+      }
+    } catch (error) {
+      outcome = {
+        status: 'BLOCKED',
+        completedAt: new Date().toISOString(),
+        error: error instanceof Error ? error.message : 'Nie udało się uruchomić sesji subagenta.',
+      };
+    }
+
+    const nextAgentState = finishNikolaTask(state.nikolaAgent, task.id, outcome);
+    if (!nextAgentState) return;
+    state.nikolaAgent = nextAgentState;
+    const isSuccess = outcome.status === 'SUCCEEDED';
+    const now = outcome.completedAt;
+    const completionMessage = isSuccess
+      ? `**Zadanie zakończone.**\n\n${outcome.result}`
+      : `**Zadanie zablokowane.**\n\n${outcome.error}`;
+    state.chat.messages = [
+      ...state.chat.messages.slice(-79),
+      {
+        id: uid('msg-nikola-task-result'),
+        role: 'assistant',
+        author: 'Nikola · Shadow SI v2.0.0',
+        text: completionMessage,
+        timestamp: now,
+        backgroundAction: isSuccess ? 'Sukces · sesja subagenta zakończona' : 'Blokada · sesja subagenta',
+        targetChannel: 'NIKOLA_AI',
+      },
+    ];
+    state.chat.backgroundLogs = [
+      {
+        id: uid('log-nikola-task'),
+        timestamp: now,
+        source: 'nikola-subagent',
+        message: isSuccess
+          ? `Nikola zakończyła zadanie ${task.id}${outcome.sessionId ? ` (sesja ${outcome.sessionId})` : ''}.`
+          : `Zadanie ${task.id} zostało zablokowane: ${outcome.error}`,
+        level: isSuccess ? ('SUCCESS' as const) : ('WARNING' as const),
+      },
+      ...state.chat.backgroundLogs,
+    ].slice(0, 40);
+    saveState(state);
+  };
+
+  app.get('/api/nikola/tasks', (_req, res) => {
+    res.json({
+      agent: state.nikolaAgent || createNikolaAgentState(),
+    });
+  });
+
+  app.post('/api/nikola/tasks', (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const prompt = sanitizeBoundedString(body.prompt, 2000);
+    if (!prompt) {
+      res.status(400).json({ error: 'Polecenie dla Nikoli nie może być puste.' });
+      return;
+    }
+    if (state.nikolaAgent?.tasks.some((task) => task.status === 'RUNNING')) {
+      res.status(409).json({ error: 'Nikola realizuje już inne zadanie.' });
+      return;
+    }
+    const taskId = uid('nikola-task');
+    const createdAt = new Date().toISOString();
+    state.nikolaAgent = createNikolaTask(state.nikolaAgent, taskId, prompt, createdAt);
+    state.chat.messages = [
+      ...state.chat.messages.slice(-78),
+      {
+        id: uid('msg-nikola-task-prompt'),
+        role: 'operator',
+        author: state.vllmEngine.authorizedOperator || 'Operator',
+        text: prompt,
+        timestamp: createdAt,
+        targetChannel: 'NIKOLA_AI',
+      },
+    ];
+    state.chat.backgroundLogs = [
+      {
+        id: uid('log-nikola-task-start'),
+        timestamp: createdAt,
+        source: 'nikola-subagent',
+        message: `Nikola rozpoczyna zadanie ${taskId}.`,
+        level: 'INFO' as const,
+      },
+      ...state.chat.backgroundLogs,
+    ].slice(0, 40);
+    saveState(state);
+    const task = state.nikolaAgent.tasks[0];
+    res.status(202).json({ task, state });
+    void runNikolaTask(task);
+  });
+
+  const synchronizeGlobalState = (now: string) => {
+    const prevIsolationMode = state.allDisconnected
+      ? 'STANDARD_DOUBLE_VPN'
+      : state.networkIsolation?.mode || 'STANDARD_DOUBLE_VPN';
+    const prevMesh = state.meshHamachi;
+    const prevShadowSi = state.shadowSi;
+    const prevDeployedAssets = state.deployedAssets || [];
+    const prevRaidMirror = state.raidMirror;
+    const defaults = createDefaultSystemState();
+
+    state = {
+      ...defaults,
+      deployedAssets: prevDeployedAssets,
+      raidMirror: prevRaidMirror,
+      lastFactoryResetAt: state.lastFactoryResetAt,
+      lastDisconnectedAt: state.lastDisconnectedAt,
+      lastSynchronizedAt: now,
+      emergencyRecovery: state.emergencyRecovery?.scripts?.length
+        ? state.emergencyRecovery
+        : defaults.emergencyRecovery,
+      linux: {
+        ...defaults.linux,
+        terminalHistory: state.linux.terminalHistory,
+      },
+      chat: {
+        ...defaults.chat,
+        messages: state.chat.messages,
+        backgroundLogs: state.chat.backgroundLogs,
+      },
+      nikolaAgent: state.nikolaAgent || defaults.nikolaAgent,
+      vllmEngine: {
+        ...defaults.vllmEngine,
+        totalCommandsProcessed: state.vllmEngine.totalCommandsProcessed,
+        totalRootCommandsVerified: state.vllmEngine.totalRootCommandsVerified,
+      },
+    };
+
+    if (prevIsolationMode !== 'STANDARD_DOUBLE_VPN') {
+      state = applyNetworkIsolationMode(state, prevIsolationMode, now);
+    }
+
+    state.meshHamachi = redeployMeshHamachiInfrastructure(
+      prevMesh,
+      state.fleet.vessels,
+      now,
+      state.networkIsolation.fleetOnlyModeActive
+    );
+    if (state.networkIsolation.offlineModeActive) {
+      state.meshHamachi = syncMeshWithIsolationMode(
+        state.meshHamachi,
+        state.fleet.vessels,
+        'OFFLINE_EXTERNAL_CUT',
+        false,
+        now
+      );
+    }
+
+    state.shadowSi = runShadowSiMigration(
+      prevShadowSi,
+      state.fleet.vessels,
+      state.fleet.sensorGrid.totalDetectedObjects,
+      now,
+      state.networkIsolation.fleetOnlyModeActive,
+      state.networkIsolation.offlineModeActive
+    );
+    const siCompute = getSiComputeMetrics(state.shadowSi);
+    state.vllmEngine.ramPinnedGb = siCompute.ramGb;
+    state.vllmEngine.vramPinnedGb = siCompute.vramGb;
+    state.vllmEngine.throughputTokensPerSec = siCompute.vllmThroughputTokSec;
+
+    state = reconcileAllSystemDirectives(state, now);
+    const audit = runWorkspaceSecurityAudit(process.cwd(), REGISTERED_API_ROUTES);
+    state.chat.backgroundLogs = [
+      {
+        id: uid('log-sync'),
+        timestamp: now,
+        source: 'system-sync',
+        message: `Zsynchronizowano system ${state.osName}: jądro, 4/4 bazy SI, ShadowMesh/Hamachi, flota ${state.fleet.vessels.length}/${state.fleet.totalVessels}, wdrożenia /root, Debian, RAID-10 i tryb izolacji ${state.networkIsolation.mode}.`,
+        level: 'SUCCESS' as const,
+      },
+      ...state.chat.backgroundLogs,
+    ].slice(0, 40);
+    saveState(state);
+    return { state, audit };
+  };
+
   app.get('/api/state', (_req, res) => {
     res.json(state);
+  });
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      status: 'ok',
+      product: 'Shadow SI v2.0.0',
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.get('/api/ready', (_req, res) => {
+    res.json({
+      ready: true,
+      stateStore: isPathConfinedToBase(DATA_DIR, STATE_FILE),
+      nikolaBridgeConfigured: Boolean(process.env.NIKOLA_AGENT_API_URL?.trim()),
+      unrealStreamConfigured: Boolean(process.env.UNREAL_PIXEL_STREAMING_URL?.trim()),
+      timestamp: new Date().toISOString(),
+    });
   });
 
   app.get('/api/security/audit', (_req, res) => {
     const audit = runWorkspaceSecurityAudit(process.cwd(), REGISTERED_API_ROUTES);
     res.json(audit);
+  });
+
+  app.get('/api/unreal/status', async (_req, res) => {
+    const streamUrl = process.env.UNREAL_PIXEL_STREAMING_URL?.trim() || 'http://127.0.0.1:80';
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    try {
+      const upstream = await fetch(streamUrl, {
+        method: 'HEAD',
+        redirect: 'follow',
+        signal: controller.signal,
+      });
+      res.json({
+        configured: true,
+        connected: upstream.ok,
+        statusCode: upstream.status,
+        streamUrl,
+        engine: 'Unreal Engine',
+        source: 'UNREAL_PIXEL_STREAMING',
+      });
+    } catch {
+      res.json({
+        configured: true,
+        connected: false,
+        statusCode: 0,
+        streamUrl,
+        engine: 'Unreal Engine',
+        source: 'UNREAL_PIXEL_STREAMING_UNAVAILABLE',
+      });
+    } finally {
+      clearTimeout(timer);
+    }
   });
 
   app.post('/api/system/disconnect-all', (_req, res) => {
@@ -792,7 +1138,7 @@ async function startServer() {
         id: uid('log-disc'),
         timestamp: now,
         source: 'isolation-guard',
-        message: `Rozłączono wszystkie połączenia systemu (Double-VPN, vLLM, bazy danych, flota Lucy_01, Unreal Engine 5.5). Raport ${report.reportId}.`,
+        message: `Rozłączono wszystkie połączenia systemu (Double-VPN, vLLM, bazy danych, flota Lucy_01, Wizualizacja Three.js). Raport ${report.reportId}.`,
         level: 'SECURE' as const,
       },
       ...state.chat.backgroundLogs,
@@ -817,7 +1163,7 @@ async function startServer() {
         id: uid('log-reset'),
         timestamp: now,
         source: 'security-audit',
-        message: `Przywrócono ustawienia fabryczne Linux Shadow v6.0.0. Audyt ${audit.auditId}: ${audit.filesScanned} plików czystych, 0 backdoorów.`,
+        message: `Przywrócono ustawienia fabryczne. Wynik skanu źródeł ${audit.auditId}: ${audit.filesScanned} plików sprawdzonych, ${audit.backdoorFindingsCount} dopasowań wzorców backdoorów.`,
         level: 'SECURE' as const,
       },
       ...state.chat.backgroundLogs,
@@ -828,108 +1174,9 @@ async function startServer() {
   });
 
   app.post('/api/system/sync', (_req, res) => {
-    const now = new Date().toISOString();
-    const prevIsolationMode = state.allDisconnected
-      ? 'STANDARD_DOUBLE_VPN'
-      : state.networkIsolation?.mode || 'STANDARD_DOUBLE_VPN';
-    const prevMesh = state.meshHamachi;
-    const prevShadowSi = state.shadowSi;
-    const prevDeployedAssets = state.deployedAssets || [];
-    const prevRaidMirror = state.raidMirror;
-    const defaults = createDefaultSystemState();
-    state = {
-      ...defaults,
-      deployedAssets: prevDeployedAssets,
-      raidMirror: prevRaidMirror,
-      lastFactoryResetAt: state.lastFactoryResetAt,
-      lastDisconnectedAt: state.lastDisconnectedAt,
-      lastSynchronizedAt: now,
-      emergencyRecovery: state.emergencyRecovery?.scripts?.length
-        ? state.emergencyRecovery
-        : defaults.emergencyRecovery,
-      linux: {
-        ...defaults.linux,
-        terminalHistory: state.linux.terminalHistory,
-      },
-      chat: {
-        ...defaults.chat,
-        messages: state.chat.messages,
-        backgroundLogs: state.chat.backgroundLogs,
-      },
-      vllmEngine: {
-        ...defaults.vllmEngine,
-        totalCommandsProcessed: state.vllmEngine.totalCommandsProcessed,
-        totalRootCommandsVerified: state.vllmEngine.totalRootCommandsVerified,
-      },
-    };
-    if (prevIsolationMode !== 'STANDARD_DOUBLE_VPN') {
-      state = applyNetworkIsolationMode(state, prevIsolationMode, now);
-    }
-    state.meshHamachi = redeployMeshHamachiInfrastructure(
-      prevMesh,
-      state.fleet.vessels,
-      now,
-      state.networkIsolation.fleetOnlyModeActive
-    );
-    if (state.networkIsolation.offlineModeActive) {
-      state.meshHamachi = syncMeshWithIsolationMode(
-        state.meshHamachi,
-        state.fleet.vessels,
-        'OFFLINE_EXTERNAL_CUT',
-        false,
-        now
-      );
-    }
-    state.shadowSi = runShadowSiMigration(
-      prevShadowSi,
-      state.fleet.vessels,
-      state.fleet.sensorGrid.totalDetectedObjects,
-      now,
-      state.networkIsolation.fleetOnlyModeActive,
-      state.networkIsolation.offlineModeActive
-    );
-
-    const siCompute = getSiComputeMetrics(state.shadowSi);
-    state.vllmEngine.ramPinnedGb = siCompute.ramGb;
-    state.vllmEngine.vramPinnedGb = siCompute.vramGb;
-    state.vllmEngine.throughputTokensPerSec = siCompute.vllmThroughputTokSec;
-
-    // Reconcile /root deployed assets, station AI host promotion, & RAID-10 mirror AFTER base compute defaults
-    state = reconcileAllSystemDirectives(state, now);
-
-    const audit = runWorkspaceSecurityAudit(process.cwd(), REGISTERED_API_ROUTES);
-    const deployedCount = state.deployedAssets?.length ?? 0;
-    const deployedNoun = deployedCount === 1 ? 'wdrożenie' : deployedCount > 1 && deployedCount < 5 ? 'wdrożenia' : 'wdrożeń';
-    const deployedLabel =
-      deployedCount > 0
-        ? ` oraz ${deployedCount} ${deployedNoun} /root (${(state.deployedAssets || []).map((a) => a.name).join(', ')})`
-        : '';
-    const raidLabel = state.raidMirror?.enabled
-      ? `, RAID-10 (${state.raidMirror.primaryHostName} · ${state.raidMirror.syncHealthPct}% SYNC)`
-      : '';
-    const cmdLabel = state.emergencyRecovery?.overrideActive
-      ? `, Najwyższe Dowództwo SI (${state.emergencyRecovery.controlAuthority})`
-      : '';
-    const debLabel = state.debianBase?.enabled
-      ? `, ${state.debianBase.distroName}`
-      : '';
-    const pointLabel = state.pointSingularity?.enabled
-      ? ', Punkt Geometrii v2.0.0 (100.0% APEX · dt = 0.00 ms)'
-      : '';
-
-    state.chat.backgroundLogs = [
-      {
-        id: uid('log-sync'),
-        timestamp: now,
-        source: 'system-sync',
-        message: `Zsynchronizowano system ${state.osName} (migracja 4/4 baz danych · indeks ${state.shadowSi?.reasoningIndexPct ?? 99.9}%), ShadowMesh · Hamachi (${state.meshHamachi?.onlinePeers ?? 12}/${state.meshHamachi?.totalPeers ?? 12} węzłów), pełną flotę (${state.fleet.vessels.length}/${state.fleet.totalVessels})${deployedLabel}${raidLabel}${cmdLabel}${debLabel}${pointLabel}.`,
-        level: 'SUCCESS' as const,
-      },
-      ...state.chat.backgroundLogs,
-    ].slice(0, 40);
-
-    saveState(state);
-    res.json({ state, audit });
+    const result = synchronizeGlobalState(new Date().toISOString());
+    state = result.state;
+    res.json(result);
   });
 
   app.post('/api/raid/mirror', (req, res) => {
@@ -1014,11 +1261,11 @@ async function startServer() {
     const now = new Date().toISOString();
 
     if (typeof body.alertLevel === 'string') {
-      if (!ALLOWED_ALERT_LEVELS.has(body.alertLevel as EchoSpacetimeSystemState['fleet']['alertLevel'])) {
+      if (!ALLOWED_ALERT_LEVELS.has(body.alertLevel as ShadowSiSystemState['fleet']['alertLevel'])) {
         res.status(400).json({ error: 'Nieprawidłowy poziom gotowości floty.' });
         return;
       }
-      state.fleet.alertLevel = body.alertLevel as EchoSpacetimeSystemState['fleet']['alertLevel'];
+      state.fleet.alertLevel = body.alertLevel as ShadowSiSystemState['fleet']['alertLevel'];
     }
 
     const cleanFormation = sanitizeBoundedString(body.activeFormation, 80);
@@ -1027,7 +1274,7 @@ async function startServer() {
     }
 
     if (typeof body.vesselId === 'string' && typeof body.vesselStatus === 'string') {
-      if (!ALLOWED_VESSEL_STATUSES.has(body.vesselStatus as EchoSpacetimeSystemState['fleet']['vessels'][number]['status'])) {
+      if (!ALLOWED_VESSEL_STATUSES.has(body.vesselStatus as ShadowSiSystemState['fleet']['vessels'][number]['status'])) {
         res.status(400).json({ error: 'Nieprawidłowy status jednostki floty.' });
         return;
       }
@@ -1036,7 +1283,7 @@ async function startServer() {
         res.status(404).json({ error: 'Nie znaleziono wskazanej jednostki.' });
         return;
       }
-      targetVessel.status = body.vesselStatus as EchoSpacetimeSystemState['fleet']['vessels'][number]['status'];
+      targetVessel.status = body.vesselStatus as ShadowSiSystemState['fleet']['vessels'][number]['status'];
       targetVessel.updatedAt = now;
     }
 
@@ -1253,6 +1500,7 @@ async function startServer() {
           messages: state.chat.messages,
           backgroundLogs: state.chat.backgroundLogs,
         },
+        nikolaAgent: state.nikolaAgent || defaults.nikolaAgent,
         vllmEngine: {
           ...defaults.vllmEngine,
           totalCommandsProcessed: state.vllmEngine.totalCommandsProcessed,
@@ -1338,6 +1586,7 @@ async function startServer() {
           messages: state.chat.messages,
           backgroundLogs: state.chat.backgroundLogs,
         },
+        nikolaAgent: state.nikolaAgent || defaults.nikolaAgent,
       };
     }
 
@@ -1353,7 +1602,7 @@ async function startServer() {
 
     state.emergencyRecovery = nextRecovery;
     if (executedScript.category === 'TAKEOVER_INFRA') {
-      state.ship.lastDirective = `AWARYJNE PRZEJĘCIE INFRASTRUKTURY LUCY_01 AKTYWNE (${executedScript.code} · Linux Shadow v6.0.0)`;
+      state.ship.lastDirective = `AWARYJNE PRZEJĘCIE INFRASTRUKTURY LUCY_01 AKTYWNE (${executedScript.code} · Shadow SI v2.0.0)`;
       state.ship.updatedAt = now;
     } else if (executedScript.category === 'FLEET_EVAC') {
       state.fleet.alertLevel = 'DEFCON_1';
@@ -1384,7 +1633,7 @@ async function startServer() {
     const now = new Date().toISOString();
     state.emergencyRecovery = deactivateEmergencyOverride(state.emergencyRecovery, now);
     state.fleet.alertLevel = 'PEŁNA_MOBILIZACJA';
-    state.ship.lastDirective = 'Przywrócono nominalny tryb zarządzania okrętem Lucy_01 (Linux Shadow v6.0.0).';
+    state.ship.lastDirective = 'Przywrócono nominalny tryb zarządzania okrętem Lucy_01 (Shadow SI v2.0.0).';
     state.ship.updatedAt = now;
     state.chat.backgroundLogs = [
       {
@@ -1502,6 +1751,7 @@ async function startServer() {
           messages: state.chat.messages,
           backgroundLogs: state.chat.backgroundLogs,
         },
+        nikolaAgent: state.nikolaAgent || defaults.nikolaAgent,
         vllmEngine: {
           ...defaults.vllmEngine,
           totalCommandsProcessed: state.vllmEngine.totalCommandsProcessed,
@@ -1606,71 +1856,9 @@ async function startServer() {
     } else if (intent === 'SECURITY_AUDIT') {
       auditForReport = runWorkspaceSecurityAudit(process.cwd(), REGISTERED_API_ROUTES);
     } else if (intent === 'SYSTEM_SYNC') {
-      const prevIsolationMode = state.allDisconnected
-        ? 'STANDARD_DOUBLE_VPN'
-        : state.networkIsolation?.mode || 'STANDARD_DOUBLE_VPN';
-      const prevMesh = state.meshHamachi;
-      const prevShadowSi = state.shadowSi;
-      const prevDeployedAssets = state.deployedAssets || [];
-      const prevRaidMirror = state.raidMirror;
-      const defaults = createDefaultSystemState();
-      state = {
-        ...defaults,
-        deployedAssets: prevDeployedAssets,
-        raidMirror: prevRaidMirror,
-        lastFactoryResetAt: state.lastFactoryResetAt,
-        lastDisconnectedAt: state.lastDisconnectedAt,
-        lastSynchronizedAt: now,
-        emergencyRecovery: state.emergencyRecovery?.scripts?.length
-          ? state.emergencyRecovery
-          : defaults.emergencyRecovery,
-        linux: {
-          ...defaults.linux,
-          terminalHistory: state.linux.terminalHistory,
-        },
-        chat: {
-          ...defaults.chat,
-          messages: state.chat.messages,
-          backgroundLogs: state.chat.backgroundLogs,
-        },
-        vllmEngine: {
-          ...defaults.vllmEngine,
-          totalCommandsProcessed: state.vllmEngine.totalCommandsProcessed,
-          totalRootCommandsVerified: state.vllmEngine.totalRootCommandsVerified,
-        },
-      };
-      if (prevIsolationMode !== 'STANDARD_DOUBLE_VPN') {
-        state = applyNetworkIsolationMode(state, prevIsolationMode, now);
-      }
-      state.meshHamachi = redeployMeshHamachiInfrastructure(
-        prevMesh,
-        state.fleet.vessels,
-        now,
-        state.networkIsolation.fleetOnlyModeActive
-      );
-      if (state.networkIsolation.offlineModeActive) {
-        state.meshHamachi = syncMeshWithIsolationMode(
-          state.meshHamachi,
-          state.fleet.vessels,
-          'OFFLINE_EXTERNAL_CUT',
-          false,
-          now
-        );
-      }
-      state.shadowSi = runShadowSiMigration(
-        prevShadowSi,
-        state.fleet.vessels,
-        state.fleet.sensorGrid.totalDetectedObjects,
-        now,
-        state.networkIsolation.fleetOnlyModeActive,
-        state.networkIsolation.offlineModeActive
-      );
-      const siCompute = getSiComputeMetrics(state.shadowSi);
-      state.vllmEngine.ramPinnedGb = siCompute.ramGb;
-      state.vllmEngine.vramPinnedGb = siCompute.vramGb;
-      state.vllmEngine.throughputTokensPerSec = siCompute.vllmThroughputTokSec;
-      state = reconcileAllSystemDirectives(state, now);
-      auditForReport = runWorkspaceSecurityAudit(process.cwd(), REGISTERED_API_ROUTES);
+      const synchronized = synchronizeGlobalState(now);
+      state = synchronized.state;
+      auditForReport = synchronized.audit;
     } else if (intent === 'NETWORK_VPN') {
       if (!state.allDisconnected) {
         state.doubleVpn.packetsEncrypted += 128;
@@ -1726,7 +1914,9 @@ async function startServer() {
         source: `terminal[${intent.toLowerCase()}]`,
         message: report.verificationSummary,
         level: (
-          intent === 'DISCONNECT_ALL' || intent === 'SECURITY_AUDIT' || intent === 'FACTORY_RESET'
+        report.exitCode !== 0
+          ? 'WARNING'
+          : intent === 'DISCONNECT_ALL' || intent === 'SECURITY_AUDIT' || intent === 'FACTORY_RESET'
             ? 'SECURE'
             : 'SUCCESS'
         ) as SystemBackgroundLog['level'],
@@ -1735,15 +1925,16 @@ async function startServer() {
     ].slice(0, 40);
 
     if (isRootPrefixed) {
+      const rootSucceeded = report.exitCode === 0;
       state.chat.messages = [
         ...state.chat.messages.slice(-79),
         {
           id: uid('msg-term-root'),
           role: 'assistant',
-          author: `${state.osName} + SI Lucy_01 (vLLM :8000)`,
+          author: 'Nikola · Shadow SI v2.0.0',
           text:
             `**[WYNIK POLECENIA \`/root\` Z TERMINALA · RAPORT \`${report.reportId}\`]**\n\n` +
-            `Polecenie **\`${report.cleanCommand}\`** wykonano w jądrze **${state.osName}** (kod wyjścia \`0\`).\n` +
+            `Polecenie **\`${report.cleanCommand}\`** ${rootSucceeded ? 'zostało zastosowane w stanie aplikacji' : 'nie zostało zrealizowane jako rozpoznana operacja'} **${state.osName}** (kod wyjścia \`${report.exitCode}\`).\n` +
             `- **Efekt operacyjny:** ${report.systemImpact}\n\n` +
             `\`\`\`\n${report.stdout}\n\`\`\``,
           timestamp: now,
@@ -1774,7 +1965,6 @@ async function startServer() {
             `Gotowa do działania. W czym mogę pomóc?`,
           timestamp: now,
           modelUsed: 'Linux Shadow SI v2.0.0 [PL/EN]',
-          targetChannel: 'NIKOLA_AI',
           backgroundAction: 'Kanał wyczyszczony · Nikola aktywna jako jedyna SI',
         },
       ];
@@ -1814,7 +2004,7 @@ async function startServer() {
 
     const vllmRes = await invokeLucyVllmEngine({
       prompt: cleanPrompt,
-      targetChannel: 'HYBRID_BOTH',
+      targetChannel: 'NIKOLA_AI',
       state,
       history,
     });
@@ -1846,11 +2036,7 @@ async function startServer() {
       return;
     }
     const actionType = typeof body.actionType === 'string' ? body.actionType : undefined;
-    const rawTarget = typeof body.targetChannel === 'string' ? body.targetChannel : 'HYBRID_BOTH';
-    const targetChannel: HybridChatTarget =
-      rawTarget === 'SYSTEM_LINUX' || rawTarget === 'LUCY_01_AI' || rawTarget === 'NIKOLA_AI'
-        ? rawTarget
-        : 'HYBRID_BOTH';
+    const targetChannel: HybridChatTarget = 'NIKOLA_AI';
     const now = new Date().toISOString();
 
     state.chat.messages = [
@@ -1947,60 +2133,65 @@ async function startServer() {
           Boolean(state.networkIsolation?.fleetOnlyModeActive)
         );
       } else if (intent === 'VLLM_CONFIG' || intent === 'SSH_MCP_HYBRID' || intent === 'SYSTEM_SYNC') {
-        const prevIsolationMode = state.allDisconnected
-          ? 'STANDARD_DOUBLE_VPN'
-          : state.networkIsolation?.mode || 'STANDARD_DOUBLE_VPN';
-        const prevMesh = state.meshHamachi;
-        const prevShadowSi = state.shadowSi;
-        const prevDeployedAssets = state.deployedAssets || [];
-        const prevRaidMirror = state.raidMirror;
-        const defaults = createDefaultSystemState();
-        state = {
-          ...defaults,
-          deployedAssets: prevDeployedAssets,
-          raidMirror: prevRaidMirror,
-          lastFactoryResetAt: state.lastFactoryResetAt,
-          lastDisconnectedAt: state.lastDisconnectedAt,
-          lastSynchronizedAt: now,
-          emergencyRecovery: state.emergencyRecovery?.scripts?.length
-            ? state.emergencyRecovery
-            : defaults.emergencyRecovery,
-          meshHamachi: prevMesh || defaults.meshHamachi,
-          shadowSi: prevShadowSi || defaults.shadowSi,
-          linux: state.linux,
-          chat: {
-            ...defaults.chat,
-            messages: state.chat.messages,
-            backgroundLogs: state.chat.backgroundLogs,
-          },
-          vllmEngine: {
-            ...defaults.vllmEngine,
-            totalCommandsProcessed: state.vllmEngine.totalCommandsProcessed,
-            totalRootCommandsVerified: state.vllmEngine.totalRootCommandsVerified,
-          },
-        };
-        if (prevIsolationMode !== 'STANDARD_DOUBLE_VPN') {
-          state = applyNetworkIsolationMode(state, prevIsolationMode, now);
+        if (intent === 'SYSTEM_SYNC') {
+          const synchronized = synchronizeGlobalState(now);
+          state = synchronized.state;
+        } else {
+          // VLLM_CONFIG and SSH_MCP_HYBRID retain their existing synchronization path.
+          const prevIsolationMode = state.allDisconnected
+            ? 'STANDARD_DOUBLE_VPN'
+            : state.networkIsolation?.mode || 'STANDARD_DOUBLE_VPN';
+          const prevMesh = state.meshHamachi;
+          const prevShadowSi = state.shadowSi;
+          const prevDeployedAssets = state.deployedAssets || [];
+          const prevRaidMirror = state.raidMirror;
+          const defaults = createDefaultSystemState();
+          state = {
+            ...defaults,
+            deployedAssets: prevDeployedAssets,
+            raidMirror: prevRaidMirror,
+            lastFactoryResetAt: state.lastFactoryResetAt,
+            lastDisconnectedAt: state.lastDisconnectedAt,
+            lastSynchronizedAt: now,
+            emergencyRecovery: state.emergencyRecovery?.scripts?.length
+              ? state.emergencyRecovery
+              : defaults.emergencyRecovery,
+            linux: state.linux,
+            chat: {
+              ...defaults.chat,
+              messages: state.chat.messages,
+              backgroundLogs: state.chat.backgroundLogs,
+            },
+            nikolaAgent: state.nikolaAgent || defaults.nikolaAgent,
+            vllmEngine: {
+              ...defaults.vllmEngine,
+              totalCommandsProcessed: state.vllmEngine.totalCommandsProcessed,
+              totalRootCommandsVerified: state.vllmEngine.totalRootCommandsVerified,
+            },
+          };
+          if (prevIsolationMode !== 'STANDARD_DOUBLE_VPN') {
+            state = applyNetworkIsolationMode(state, prevIsolationMode, now);
+          }
+          state.meshHamachi = redeployMeshHamachiInfrastructure(
+            prevMesh,
+            state.fleet.vessels,
+            now,
+            state.networkIsolation.fleetOnlyModeActive
+          );
+          state.shadowSi = runShadowSiMigration(
+            prevShadowSi,
+            state.fleet.vessels,
+            state.fleet.sensorGrid.totalDetectedObjects,
+            now,
+            state.networkIsolation.fleetOnlyModeActive,
+            state.networkIsolation.offlineModeActive
+          );
+          const siCompute = getSiComputeMetrics(state.shadowSi);
+          state.vllmEngine.ramPinnedGb = siCompute.ramGb;
+          state.vllmEngine.vramPinnedGb = siCompute.vramGb;
+          state.vllmEngine.throughputTokensPerSec = siCompute.vllmThroughputTokSec;
+          state = reconcileAllSystemDirectives(state, now);
         }
-        state.meshHamachi = redeployMeshHamachiInfrastructure(
-          prevMesh,
-          state.fleet.vessels,
-          now,
-          state.networkIsolation.fleetOnlyModeActive
-        );
-        state.shadowSi = runShadowSiMigration(
-          prevShadowSi,
-          state.fleet.vessels,
-          state.fleet.sensorGrid.totalDetectedObjects,
-          now,
-          state.networkIsolation.fleetOnlyModeActive,
-          state.networkIsolation.offlineModeActive
-        );
-        const siCompute = getSiComputeMetrics(state.shadowSi);
-        state.vllmEngine.ramPinnedGb = siCompute.ramGb;
-        state.vllmEngine.vramPinnedGb = siCompute.vramGb;
-        state.vllmEngine.throughputTokensPerSec = siCompute.vllmThroughputTokSec;
-        state = reconcileAllSystemDirectives(state, now);
       }
       const auditForCmd =
         intent === 'DISCONNECT_ALL' ||
@@ -2041,7 +2232,7 @@ async function startServer() {
           timestamp: now,
           source: `chat[${intent.toLowerCase()}]`,
           message: rootReport.verificationSummary,
-          level: 'SUCCESS' as const,
+          level: rootReport.exitCode === 0 ? ('SUCCESS' as const) : ('WARNING' as const),
         },
         ...state.chat.backgroundLogs,
       ].slice(0, 40);
@@ -2080,14 +2271,8 @@ async function startServer() {
       Boolean(state.chat.channelName?.includes('Nikola'));
 
     const authorLabel = state.allDisconnected
-      ? `${state.osName} (Tryb Izolacji Offline)`
-      : isNikola
-        ? 'Nikola (Linux Shadow SI v2.0.0)'
-        : targetChannel === 'LUCY_01_AI'
-          ? 'SI Statku Lucy_01'
-          : targetChannel === 'SYSTEM_LINUX'
-            ? state.osName
-            : 'SI Lucy_01 · Shadow SI';
+      ? 'Nikola · Shadow SI v2.0.0 (Tryb Offline)'
+      : 'Nikola · Shadow SI v2.0.0';
 
     const replyMsg: ChatMessage = {
       id: uid('msg-lucy'),
@@ -2111,7 +2296,7 @@ async function startServer() {
     res.json({ state, message: replyMsg, rootReport });
   });
 
-  // Live Autonomous Background Daemon (Linux Shadow v6.0.0 <-> All 8 Connected Ships via SSH + MCP + Sensors)
+  // Live Autonomous Background Daemon (Shadow SI v2.0.0 <-> All 8 Connected Ships via SSH + MCP + Sensors)
   setInterval(() => {
     if (!state.autonomousBackground.enabled || state.allDisconnected) return;
     const now = new Date().toISOString();
@@ -2137,7 +2322,7 @@ async function startServer() {
       shipCallsigns: state.fleet.vessels.map((v) => v.callsign),
       lastCycleAt: now,
       echo2809Detached: true,
-      lastCycleSummary: `Cykl autonomiczny #${nextCycle}: Linux Shadow v6.0.0 działa w ${activeShipsCount}/${state.fleet.vessels.length} podłączonych statkach (SSH+MCP 0.12 ms) · ${state.fleet.sensorGrid.totalDetectedObjects} obiektów sensorowych.`,
+      lastCycleSummary: `Cykl autonomiczny #${nextCycle}: Shadow SI v2.0.0 działa w ${activeShipsCount}/${state.fleet.vessels.length} podłączonych statkach (SSH+MCP 0.12 ms) · ${state.fleet.sensorGrid.totalDetectedObjects} obiektów sensorowych.`,
     };
     state.chat.backgroundLogs = [
       {
@@ -2167,7 +2352,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Linux Shadow v6.0.0 server running on http://localhost:${PORT} (Lucy_01 SSH+MCP autonomous sensor daemon active)`);
+    console.log(`Shadow SI v2.0.0 server running on http://localhost:${PORT}`);
   });
 }
 

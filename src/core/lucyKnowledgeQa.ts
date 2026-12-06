@@ -1,4 +1,4 @@
-import type { DeployedSystemAsset, EchoSpacetimeSystemState, HybridChatTarget } from '../types/echoLinux';
+import type { DeployedSystemAsset, ShadowSiSystemState, HybridChatTarget } from '../types/systemState';
 import { isEntityCreationDirective, parseDeployEntityDirective } from './customDeployments';
 import {
   isRaidMirrorDirective,
@@ -44,7 +44,7 @@ function formatNumberPl(n: number): string {
 }
 
 export function buildAiComparisonAnswer(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   lang: QaLanguage,
   targetChannel: HybridChatTarget
 ): string {
@@ -96,7 +96,7 @@ export function buildAiComparisonAnswer(
 }
 
 export function buildMeshVsFleetCountAnswer(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   lang: QaLanguage
 ): string {
   const peers = state.meshHamachi?.peers || [];
@@ -155,7 +155,7 @@ export function buildMeshVsFleetCountAnswer(
 
 function buildSpecificVesselOrObjectAnswer(
   promptNorm: string,
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   lang: QaLanguage
 ): string | null {
   const matchedVessels = state.fleet.vessels.filter((v) => {
@@ -220,7 +220,7 @@ function buildSpecificVesselOrObjectAnswer(
 function buildCodingAndTechKnowledgeAnswer(
   prompt: string,
   norm: string,
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   lang: QaLanguage
 ): string | null {
   // 1. Prime numbers / Python / JavaScript / TypeScript / Bash code requests
@@ -319,7 +319,7 @@ function buildCodingAndTechKnowledgeAnswer(
 
 function buildSystemSpecificQaAnswer(
   norm: string,
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   lang: QaLanguage,
   targetChannel: HybridChatTarget
 ): string | null {
@@ -399,7 +399,7 @@ function buildSystemSpecificQaAnswer(
         `### Auto-Updates & Background Sync Status\n` +
         `- **1. External Internet / Cloud Auto-Updates:** **${extBlocked ? 'DISABLED & BLOCKED' : 'RESTRICTED'}** — Mode \`${iso?.mode ?? 'STANDARD'}\` (${vllm.externalApisDisabled ? 'external APIs disabled' : 'Double-VPN'}) blocks automatic downloads or remote pushes from outside the private fleet.\n` +
         `- **2. Internal Autonomous Fleet Sync Daemon:** **${bg.enabled ? 'ENABLED (ACTIVE)' : 'PAUSED'}** — Mode \`${bg.mode}\`, runs every **${bg.intervalSeconds}s** over \`${bg.bridgeProtocol}\` (**${bg.cyclesCompleted} cycles completed**). Active background tasks: \`${bg.activeTasks.join(', ') || 'none'}\`.\n` +
-        `- **3. Major OS / Kernel Upgrades (\`${state.osName}\`):** Never triggered blindly from outside — version upgrades (\`5.0.0 -> 6.0.0 -> SI v1.0.0\`) and \`System Sync\` execute strictly on explicit command from Operator **${vllm.authorizedOperator}** (last sync: \`${state.lastSynchronizedAt}\`).`
+        `- **3. Major OS / Kernel Upgrades (\`${state.osName}\`):** Never triggered blindly from outside — version upgrades are modeled as configuration paths (\`SI v1.0.0 -> SI v2.0.0\`) and \`System Sync\` executes in the application after an explicit Operator command (last sync: \`${state.lastSynchronizedAt}\`; host OS changes require separate OS-level execution).`
       );
     }
 
@@ -407,7 +407,7 @@ function buildSystemSpecificQaAnswer(
       `### Czy system ma włączoną auto-aktualizację? (Stan rzeczywisty)\n` +
       `- **1. Zewnętrzne auto-aktualizacje z Internetu / chmury:** **${extBlocked ? 'WYŁĄCZONE I ZABLOKOWANE' : 'OGRANICZONE'}** — aktywny tryb \`${iso?.mode ?? 'STANDARD'}\` (oraz blokada zewnętrznych API) odcina wszelkie automatyczne pobieranie pakietów lub zdalne aktualizacje z zewnątrz.\n` +
       `- **2. Wewnętrzny demon autonomicznej synchronizacji w tle:** **${bg.enabled ? 'WŁĄCZONY (AKTYWNY)' : 'WSTRZYMANY'}** — pracuje w trybie \`${bg.mode}\` co **${bg.intervalSeconds} s** przez most \`${bg.bridgeProtocol}\` (wykonano **${bg.cyclesCompleted} cykli**). Odświeża wewnętrznie stan **${state.fleet.vessels.length}/${state.fleet.totalVessels} statków**, sensorów SSH+MCP i telemetrii (ostatni cykl: *${bg.lastCycleSummary}*).\n` +
-      `- **3. Duże aktualizacje systemu i jądra (\`${state.osName}\`):** nie uruchamiają się samoczynnie z sieci — ścieżka \`v5.0.0 → v6.0.0 → SI v1.0.0\` oraz synchronizacja systemu działają wyłącznie na jawne polecenie Operatora **${vllm.authorizedOperator}** (ostatnia synchronizacja: \`${state.lastSynchronizedAt}\`).`
+      `- **3. Duże aktualizacje systemu i jądra (\`${state.osName}\`):** nie uruchamiają się samoczynnie z sieci — ścieżka \`SI v1.0.0 → SI v2.0.0\` oraz synchronizacja aplikacji działają na jawne polecenie Operatora **${vllm.authorizedOperator}** (ostatnia synchronizacja: \`${state.lastSynchronizedAt}\`). Rzeczywiste zmiany hosta wymagają osobnego wykonania w OS i audytu.`
     );
   }
 
@@ -418,17 +418,17 @@ function buildSystemSpecificQaAnswer(
     )
   ) {
     const fallbackLineEn = vllm.fallbackHost
-      ? `\n- **Fallback AI Node (Failover):** **${vllm.fallbackHost}** — \`${vllm.fallbackModelId ?? 'Lucy01-Shadow-SI-v1.0.0-Omni-405B-PL-EN'}\` (\`${vllm.fallbackEndpoint}\`, auto-failover \`< ${vllm.failoverLatencyMs ?? 0.06} ms\`).`
+      ? `\n- **Fallback AI Node (Failover):** **${vllm.fallbackHost}** — \`${vllm.fallbackModelId ?? 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN'}\` (\`${vllm.fallbackEndpoint}\`, auto-failover \`< ${vllm.failoverLatencyMs ?? 0.06} ms\`).`
       : '';
     const fallbackLinePl = vllm.fallbackHost
-      ? `\n- **Zapasowy węzeł vLLM (Fallback):** **${vllm.fallbackHost}** — \`${vllm.fallbackModelId ?? 'Lucy01-Shadow-SI-v1.0.0-Omni-405B-PL-EN'}\` (\`${vllm.fallbackEndpoint}\`, przełączenie \`< ${vllm.failoverLatencyMs ?? 0.06} ms\`).`
+      ? `\n- **Zapasowy węzeł vLLM (Fallback):** **${vllm.fallbackHost}** — \`${vllm.fallbackModelId ?? 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN'}\` (\`${vllm.fallbackEndpoint}\`, przełączenie \`< ${vllm.failoverLatencyMs ?? 0.06} ms\`).`
       : '';
     if (lang === 'en') {
       return (
         `### Hardware, Memory & Compute Allocation (${vllm.hostShip})\n` +
         `- **Pinned System RAM (\`mlockall\`):** **${vllm.ramPinnedGb} GB** pinned out of ${vllm.ramPinnedGb >= 512 ? 512 : 384} GB (\`Swap = ${vllm.swapUsageBytes} B\` — zero disk paging).\n` +
         `- **GPU VRAM (HBM3e NVLink):** **${vllm.vramPinnedGb} GB VRAM** dedicated to \`${vllm.modelId}\` at **${vllm.throughputTokensPerSec} tok/s**.${fallbackLineEn}\n` +
-        `- **Unreal Engine 5.5 Renderer:** **${state.unityEngine.fps} FPS** (\`${state.unityEngine.frameTimeMs} ms\`, \`${state.unityEngine.renderResolution}\`, GPU mem \`${(state.unityEngine.gpuMemoryUsedMb / 1024).toFixed(0)} GB\`).\n` +
+        `- **Wizualizacja Three.js Renderer:** **${state.unrealEngine.fps} FPS** (\`${state.unrealEngine.frameTimeMs} ms\`, \`${state.unrealEngine.renderResolution}\`, GPU mem \`${(state.unrealEngine.gpuMemoryUsedMb / 1024).toFixed(0)} GB\`).\n` +
         `- **NVMe Database Volumes:** \`/\` (2 TB), PostgreSQL 17 (8 TB), VectorDB 4096-D (16 TB), SensorDB (12 TB).\n` +
         `- **Fleet Power Budget:** **${state.fleet.combinedReactorGw.toFixed(1)} GW** combined across ${state.fleet.totalVessels} vessels (Lucy_01 reactor: \`${state.ship.reactorOutputGw.toFixed(1)} GW\`).`
       );
@@ -437,7 +437,7 @@ function buildSystemSpecificQaAnswer(
       `### Parametry pamięci, GPU, mocy i wydajności (${vllm.hostShip})\n` +
       `- **Pamięć RAM przypięta przez \`mlockall\`:** **${vllm.ramPinnedGb} GB RAM** (z puli ${vllm.ramPinnedGb >= 512 ? 512 : 384} GB, **Swap = ${vllm.swapUsageBytes} B** — model nigdy nie spada na dysk).\n` +
       `- **Pamięć GPU HBM3e NVLink:** **${vllm.vramPinnedGb} GB VRAM** przypisane do modelu \`${vllm.modelId}\` — prędkość generowania **${vllm.throughputTokensPerSec} tok/s**.${fallbackLinePl}\n` +
-      `- **Silnik graficzny Unreal Engine 5.5:** **${state.unityEngine.fps} FPS** (\`${state.unityEngine.frameTimeMs} ms\` na klatkę w \`${state.unityEngine.renderResolution}\`, pamięć GPU \`${(state.unityEngine.gpuMemoryUsedMb / 1024).toFixed(0)} GB\`).\n` +
+      `- **Silnik graficzny Wizualizacja Three.js:** **${state.unrealEngine.fps} FPS** (\`${state.unrealEngine.frameTimeMs} ms\` na klatkę w \`${state.unrealEngine.renderResolution}\`, pamięć GPU \`${(state.unrealEngine.gpuMemoryUsedMb / 1024).toFixed(0)} GB\`).\n` +
       `- **Przestrzeń dyskowa NVMe:** \`/\` (2 TB), PostgreSQL 17 (8 TB), VectorDB 4096-D RAG (16 TB), SensorDB (12 TB).\n` +
       `- **Zasilanie reaktorów:** łącznie **${state.fleet.combinedReactorGw.toFixed(1)} GW** w całej flocie (${state.fleet.totalVessels} jednostek), w tym sama **Lucy_01**: \`${state.ship.reactorOutputGw.toFixed(1)} GW\`.`
     );
@@ -453,7 +453,7 @@ function buildSystemSpecificQaAnswer(
       return (
         `### Security, Privacy & External Traffic Verification\n` +
         `- **External Traffic / Cloud Leaks:** Mode \`${iso?.mode ?? 'STANDARD'}\` — **${iso?.externalConnectionsCut ? 'ALL external WAN traffic is dropped' : 'Encrypted Double-VPN'}** (${iso?.blockedExternalEndpointsCount ?? 0} external gateways blocked; \`externalApisDisabled = ${vllm.externalApisDisabled}\`).\n` +
-        `- **Rogue Node Purge & Code Audit:** \`echo-2809\` and \`omega-relay-07\` are permanently purged; live static audit shows **0 unauthorized backdoors**.\n` +
+        `- **Rogue Node Purge & Code Audit:** \`echo-2809\` and \`omega-relay-07\` are removed from application state; static scan found **no matched backdoor-pattern entries** (not a host audit).\n` +
         `- **Active Ciphers:** WireGuard \`ChaCha20-Poly1305\`, OpenSSH 9.8 \`Ed25519\`, and MCP \`TLS 1.3 AES-256-GCM\`.`
       );
     }
@@ -484,7 +484,7 @@ function buildSystemSpecificQaAnswer(
       `### Jak działa pojedynczy tunel hybrydowy SSH + MCP przez Lucy_01?\n` +
       `- **Jedna brama zamiast wielu portów:** cały ruch między **${state.osName}** a flotą przechodzi wyłącznie przez statek flagowy **${h.routingShip}** (tryb \`${h.tunnelMode}\`), co eliminuje rozproszone punkty wejścia.\n` +
       `- **Dwie warstwy w jednym tunelu:** warstwa poleceń \`${h.sshEndpoint}\` + strumień narzędzi i sensorów \`${h.mcpEndpoint}\` szyfrowane algorytmem \`${h.cipher}\`.\n` +
-      `- **Parametry na żywo:** opóźnienie **${h.latencyMs} ms**, przepustowość **${state.doubleVpn.throughputGbps} Gbps**, aktywne narzędzia MCP: \`${h.activeTools.join(', ')}\`.`
+      `- **Parametry aplikacji:** opóźnienie **${h.latencyMs} ms**, przepustowość **${state.doubleVpn.throughputGbps} Gbps** i narzędzia MCP jako skonfigurowany stan (brak pomiaru urządzenia).`
     );
   }
 
@@ -498,8 +498,8 @@ function buildSystemSpecificQaAnswer(
       .map((d) => `- **${d.name}** (${d.engine}): \`${d.recordsIndexed}\` ${lang === 'en' ? 'records' : 'rekordów'} (${d.latencyMs} ms) — ${d.roleSummary}`)
       .join('\n');
     return lang === 'en'
-      ? `### Persistence, Databases & Memory\n- **Runtime State Store:** Persisted to local disk (\`data/echo_spacetime_linux_5_state.json\`) across restarts — including isolation mode, chat messages, terminal history, and fleet state.\n- **4 Shadow SI Databases:**\n${dbLines || '- PostgreSQL 17, VectorDB 4096-D, SensorDB, ShadowMesh DB'}`
-      : `### Gdzie zapisywane są dane i skąd czerpie pamięć system?\n- **Trwały zapis stanu:** zmiany trybów izolacji, historia terminala, wiadomości czatu, topologia Mesh i konfiguracja floty są zapisywane bezpośrednio lokalnie na dysku (\`echo_spacetime_linux_5_state.json\`) i nie giną po restarcie.\n- **4 lokalne bazy Shadow SI (${dbs.length}/4):**\n${dbLines || '- PostgreSQL 17, VectorDB 4096-D, SensorDB, ShadowMesh DB'}`;
+      ? `### Persistence, Databases & Memory\n- **Runtime State Store:** Persisted to local disk (\`data/shadow-si-state.json\`) across restarts — including isolation mode, chat messages, terminal history, and fleet state.\n- **4 Shadow SI Databases:**\n${dbLines || '- PostgreSQL 17, VectorDB 4096-D, SensorDB, ShadowMesh DB'}`
+      : `### Gdzie zapisywane są dane i skąd czerpie pamięć system?\n- **Trwały zapis stanu:** zmiany trybów izolacji, historia terminala, wiadomości czatu, topologia Mesh i konfiguracja floty są zapisywane lokalnie w (\`data/shadow-si-state.json\`) i nie giną po restarcie.\n- **4 lokalne bazy Shadow SI (${dbs.length}/4):**\n${dbLines || '- PostgreSQL 17, VectorDB 4096-D, SensorDB, ShadowMesh DB'}`
   }
 
   // G. Sensor threats, closest/farthest object, or anomalies
@@ -587,7 +587,7 @@ function buildSystemSpecificQaAnswer(
 function formatSingleDeployedAssetDetail(
   asset: DeployedSystemAsset,
   lang: QaLanguage,
-  state: EchoSpacetimeSystemState
+  state: ShadowSiSystemState
 ): string {
   const isoMode = state.networkIsolation?.mode ?? 'STANDARD_DOUBLE_VPN';
   const fleetCount = state.fleet.vessels.length;
@@ -604,8 +604,8 @@ function formatSingleDeployedAssetDetail(
       : '';
   if (lang === 'en') {
     return (
-      `### ${asset.name} (${asset.assetType}) — LIVE & MATERIALIZED\n` +
-      `- **Presence & Status:** **YES — \`${asset.name}\` is online and visible** in both the fleet roster (\`${fleetCount} units\`) and the **Unreal Engine 5.5 3D scene** (\`${asset.status}\`).\n` +
+      `### ${asset.name} (${asset.assetType}) — STATE PRESENT\n` +
+      `- **Presence & Status:** **Present in application state**: \`${asset.name}\` is listed in the fleet roster (\`${fleetCount} units\`) and the Three.js visualization (\`${asset.status}\`). This does not verify a physical or externally reachable asset.\n` +
       `- **Sector & Stealth:** ${asset.sector} · Low-RCS Obsidian Stealth: \`${asset.stealthMode ? 'ACTIVE' : 'OFF'}\` · Crew: \`${asset.autonomousNoCrew ? '0 (100% Autonomous)' : 'Crewed'}\`.\n` +
       `- **Propulsion & Compute:** ${asset.hyperdriveType || 'Orbital RCS'} · ${asset.vllmEmbeddedRamSpec || 'Standard Core'}.\n` +
       `- **Network & SSH+MCP Tunnel:** Hamachi/Mesh IP \`${asset.meshHamachiIp}\` (peer ${meshCount}/${meshCount}) · \`${asset.sshEndpoint}\` ↔ \`${asset.mcpEndpoint}\` · Isolation: \`${isoMode}\`.\n` +
@@ -613,8 +613,8 @@ function formatSingleDeployedAssetDetail(
     );
   }
   return (
-    `### ${asset.name} (${asset.assetType}) — AKTYWNA I ZMATERIALIZOWANA NA ŻYWO\n` +
-    `- **Potwierdzenie obecności:** **TAK — \`${asset.name}\` pojawiła się i działa na żywo** w systemie (flota: **${fleetCount} jednostek**, sieć Mesh: **${meshCount}/${meshCount} węzłów**, Unreal Engine 5.5 3D: **widoczna**).\n` +
+    `### ${asset.name} (${asset.assetType}) — OBECNA W STANIE APLIKACJI\n` +
+    `- **Potwierdzenie obecności:** \`${asset.name}\` jest obecna w stanie aplikacji (flota: **${fleetCount} jednostek**, dane Mesh: **${meshCount}/${meshCount} węzłów**, Wizualizacja Three.js 3D: **widoczna**). Nie potwierdza to fizycznego lub zewnętrznego wdrożenia.\n` +
     `- **Pozycja i ukrycie:** *${asset.sector}* · Status: \`${asset.status}\` · Tryb ukrycia (Stealth): **${asset.stealthMode ? 'PEŁNE MASKOWANIE (Low-RCS)' : 'STANDARD'}** · Załoga: **${asset.autonomousNoCrew ? '0 (100% zautomatyzowana bez personelu)' : 'obsadzona'}**.\n` +
     `- **Napęd i serwer vLLM w RAM:** ${asset.hyperdriveType || 'Orbitalny'} · ${asset.vllmEmbeddedRamSpec || 'Lokalny rdzeń SI'}.\n` +
     `- **Podłączenie hybrydowe SSH + MCP i Mesh:** IP Hamachi 2.x \`${asset.meshHamachiIp}\` · \`${asset.sshEndpoint}\` ↔ \`${asset.mcpEndpoint}\` · Izolacja: \`${isoMode}\` · Moc reaktora: \`${asset.reactorGw} GW\`.\n` +
@@ -625,7 +625,7 @@ function formatSingleDeployedAssetDetail(
 function buildDeployedAssetsAndFollowupAnswer(
   prompt: string,
   norm: string,
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   lang: QaLanguage,
   history: Array<{ role: 'user' | 'assistant'; content: string }> = []
 ): string | null {
@@ -641,7 +641,7 @@ function buildDeployedAssetsAndFollowupAnswer(
   }
   const deployed = state.deployedAssets || [];
 
-  // Check if user asks about Unreal Engine 5.5 3D scene directly
+  // Check if user asks about Wizualizacja Three.js 3D scene directly
   if (
     /(co widac na scenie|silnik unreal|unreal engine 3d|scena 3d|co jest na mapie 3d|interaktywna scena|lumen|nanite)/.test(
       norm
@@ -650,17 +650,17 @@ function buildDeployedAssetsAndFollowupAnswer(
     const assetNames = deployed.map((a) => `\`${a.name}\` (${a.meshHamachiIp})`).join(', ');
     if (lang === 'en') {
       return (
-        `### Unreal Engine 5.5 Live 3D Spacetime Scene\n` +
-        `- **Pipeline:** ${state.unityEngine.hdrPipeline} at **${state.unityEngine.fps} FPS** (\`${state.unityEngine.frameTimeMs} ms\`, \`${state.unityEngine.renderResolution}\`).\n` +
+        `### Wizualizacja Three.js Live 3D Spacetime Scene\n` +
+        `- **Pipeline:** ${state.unrealEngine.hdrPipeline} at **${state.unrealEngine.fps} FPS** (\`${state.unrealEngine.frameTimeMs} ms\`, \`${state.unrealEngine.renderResolution}\`).\n` +
         `- **Active 3D Actors:** \`SHADOW-CORE\` central kernel hub, **${state.fleet.vessels.length} fleet ships** (led by \`LUCY-01\`), and **${deployed.length} custom /root assets**${assetNames ? `: ${assetNames}` : ''}.\n` +
         `- **Interaction:** Click any 3D ship or station in the Unreal viewport to focus the camera and send SSH+MCP/chat directives directly to that node.`
       );
     }
     return (
-      `### Scena 3D Unreal Engine 5.5 (Lumen + Nanite na żywo)\n` +
-      `- **Wydajność renderera:** **${state.unityEngine.fps} FPS** (\`${state.unityEngine.frameTimeMs} ms\`, \`${state.unityEngine.renderResolution}\`, ${state.unityEngine.activeECSBatchCount.toLocaleString()} partii ECS).\n` +
+      `### Scena 3D Wizualizacja Three.js (Lumen + Nanite na żywo)\n` +
+      `- **Wydajność renderera:** **${state.unrealEngine.fps} FPS** (\`${state.unrealEngine.frameTimeMs} ms\`, \`${state.unrealEngine.renderResolution}\`, ${state.unrealEngine.activeECSBatchCount.toLocaleString()} partii ECS).\n` +
       `- **Obiekty wyrenderowane w 3D:** centralny rdzeń \`SHADOW-CORE\`, **${state.fleet.vessels.length} jednostek floty** (z okrętem \`LUCY-01\`) oraz **${deployed.length} jednostek wdrożonych przez \`/root\`**${assetNames ? `: ${assetNames}` : ''}.\n` +
-      `- **Sterowanie:** kliknij dowolny statek lub stację w oknie Unreal Engine 5.5, aby namierzyć kamerą obiekt, podejrzeć jego parametry i od razu wysłać komendę lub pytanie kontekstowe.`
+      `- **Sterowanie:** kliknij dowolny statek lub stację w oknie Wizualizacja Three.js, aby namierzyć kamerą obiekt, podejrzeć jego parametry i od razu wysłać komendę lub pytanie kontekstowe.`
     );
   }
 
@@ -714,13 +714,13 @@ function buildDeployedAssetsAndFollowupAnswer(
     const parsed = parseDeployEntityDirective(rawPendingCmd);
     return lang === 'en'
       ? `### Pending /root Deployment Detected: \`${parsed.name}\`\n- Your earlier \`/root\` directive for **${parsed.name}** (\`${parsed.assetType}\`) was recorded in history, so click **Synchronizuj system** (top bar) or re-run it via \`/root\` to materialize it into the live fleet & Unreal 5.5 3D scene immediately.`
-      : `### Wykryto oczekujące polecenie \`/root\` dla jednostki \`${parsed.name}\`\n- Wcześniejszy rozkaz \`/root\` dla **${parsed.name}** (\`${parsed.sector}\`) znajduje się w historii sesji. Kliknij **Synchronizuj system** na górnym pasku, aby natychmiast zmaterializować ją we flocie, w ShadowMesh i na scenie 3D Unreal Engine 5.5.`;
+      : `### Wykryto oczekujące polecenie \`/root\` dla jednostki \`${parsed.name}\`\n- Wcześniejszy rozkaz \`/root\` dla **${parsed.name}** (\`${parsed.sector}\`) znajduje się w historii sesji. Kliknij **Synchronizuj system** na górnym pasku, aby natychmiast zmaterializować ją we flocie, w ShadowMesh i na scenie 3D Wizualizacja Three.js.`;
   }
 
   if (/\bstacj[aeiy]?\b|\bstation\b/.test(norm)) {
     return lang === 'en'
       ? `### Orbital Station Check (0 Custom Stations Deployed Yet)\n- There are currently **${state.fleet.vessels.length} standard fleet ships** and **0 custom \`/root\` stations** materialized.\n- Use \`/root Stwórz stację kosmiczną Nazwij ją: Orbital_station ...\` in the Terminal or Chat to materialize it immediately.`
-      : `### Stan wdrożeń stacji kosmicznych (0 własnych stacji w bieżącym stanie)\n- Obecnie we flocie działa **${state.fleet.vessels.length} okrętów**, ale żadna własna stacja z polecenia \`/root\` nie została jeszcze zmaterializowana.\n- Użyj przycisku **Synchronizuj system** (jeśli była wydana wcześniej w tej sesji) lub wyślij polecenie \`/root Stwórz stację kosmiczną ... Nazwij ją: Orbital_station\`, aby natychmiast pojawiła się we flocie i w Unreal Engine 5.5.`;
+      : `### Stan wdrożeń stacji kosmicznych (0 własnych stacji w bieżącym stanie)\n- Obecnie we flocie działa **${state.fleet.vessels.length} okrętów**, ale żadna własna stacja z polecenia \`/root\` nie została jeszcze zmaterializowana.\n- Użyj przycisku **Synchronizuj system** (jeśli była wydana wcześniej w tej sesji) lub wyślij polecenie \`/root Stwórz stację kosmiczną ... Nazwij ją: Orbital_station\`, aby natychmiast pojawiła się we flocie i w Wizualizacja Three.js.`;
   }
 
   return null;
@@ -728,7 +728,7 @@ function buildDeployedAssetsAndFollowupAnswer(
 
 export function answerLucyQuestion(args: {
   prompt: string;
-  state: EchoSpacetimeSystemState;
+  state: ShadowSiSystemState;
   lang: QaLanguage;
   targetChannel?: HybridChatTarget;
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
@@ -747,6 +747,26 @@ export function answerLucyQuestion(args: {
 
   if (asksComparison && mentionsBothAisOrYouVsLucy) {
     return buildAiComparisonAnswer(state, lang, targetChannel);
+  }
+
+  if (/((kto (to )?(jest|kim)|kim jest).*(lucy[_\s-]?01|lucy)|who is lucy|what is lucy)/.test(norm)) {
+    const v = state.vllmEngine;
+    if (lang === 'en') {
+      return (
+        `### Who Lucy_01 Is\n` +
+        `- **Lucy_01** is the orbital ship AI and vLLM inference engine hosted on **${v.hostShip}**.\n` +
+        `- Its model is \`${v.modelId}\` (${v.ramPinnedGb} GB RAM + ${v.vramPinnedGb} GB VRAM, ${v.throughputTokensPerSec} tok/s).\n` +
+        `- It coordinates the fleet, tactical sensors, missions, and technical conversation; it is not the separate system shell/terminal.\n` +
+        `- Operator: **${v.authorizedOperator || 'Mateusz Mitek'}**. Terminal commands are executed locally by Linux Shadow SI and are not phrased as Lucy_01 AI responses.`
+      );
+    }
+    return (
+      `### Kim jest Lucy_01\n` +
+      `- **Lucy_01** to SI okrętu orbitalnego i silnik inferencji vLLM działający na hoście **${v.hostShip}**.\n` +
+      `- Model: \`${v.modelId}\` (${v.ramPinnedGb} GB RAM + ${v.vramPinnedGb} GB VRAM, ${v.throughputTokensPerSec} tok/s).\n` +
+      `- Koordynuje flotę, sensory taktyczne, misje i rozmowę techniczną; nie zastępuje terminala systemowego.\n` +
+      `- Operator: **${v.authorizedOperator || 'Mateusz Mitek'}**. Polecenia terminala wykonuje lokalnie Linux Shadow SI, a nie Lucy_01 jako asystent czatu.`
+    );
   }
 
   // 1a-nikola. Identity of Nikola / Chat participants check
@@ -791,13 +811,13 @@ export function answerLucyQuestion(args: {
     const v = state.vllmEngine;
     const rm = state.raidMirror;
     return lang === 'en'
-      ? `### Live Infrastructure Communication Test (SSH + MCP + Double-VPN)\n` +
+      ? `### Application State Communication Check (SSH + MCP + Double-VPN — simulated)\n` +
         `- **Status:** ${state.allDisconnected ? '**OFFLINE (ISOLATED)**' : '**PASS — FULL INTERNAL LINK ACTIVE**'}\n` +
         `- **Core ↔ Primary vLLM Host:** \`SHADOW-CORE (25.240.0.1)\` ↔ **${v.primaryHost ?? v.hostShip}** (\`${v.primaryEndpoint ?? v.apiEndpoint}\`, latency \`${state.chat.pingMs} ms\`, throughput \`${v.throughputTokensPerSec} tok/s\`).\n` +
         `- **Failover Chain:** Fallback **${v.fallbackHost ?? 'Lucy_01'}** (\`${v.fallbackEndpoint ?? 'http://lucy-01.leo.orbital:8000/v1/chat/completions'}\`, switchover \`< ${v.failoverLatencyMs ?? 0.06} ms\`).\n` +
         `- **Fleet & Mesh Transport:** \`${vesselsCount}/${vesselsCount}\` vessels SSH+MCP online · ShadowMesh \`${meshPeers}/${meshTotal}\` peers · RAID-10 ${rm?.enabled ? `**${rm.syncHealthPct}% SYNC** on \`${rm.primaryHostName}\`` : 'standby'}.\n` +
         `- **Perimeter Firewall:** Mode \`${isoMode}\` (external WAN connections blocked intentionally; internal fleet bus operational).`
-      : `### Wynik Testu Komunikacji Infrastruktury (SSH + MCP + Double-VPN)\n` +
+      : `### Wynik Kontroli Stanu Aplikacji (SSH + MCP + Double-VPN — symulowany)\n` +
         `- **Werdykt łączności:** ${state.allDisconnected ? '**OFFLINE (ROZŁĄCZONY)**' : '**TEST ZALICZONY — PEŁNA ŁĄCZNOŚĆ WEWNĘTRZNA AKTYWNA**'}\n` +
         `- **Rdzeń ↔ Główny serwer vLLM (Primary):** \`SHADOW-CORE (25.240.0.1)\` ↔ **${v.primaryHost ?? v.hostShip}** (\`${v.primaryEndpoint ?? v.apiEndpoint}\`, ping \`${state.chat.pingMs} ms\`, moc \`${v.throughputTokensPerSec} tok/s\`).\n` +
         `- **Łączność Failover (Fallback):** Zapasowy serwer **${v.fallbackHost ?? 'Lucy_01'}** (\`${v.fallbackEndpoint ?? 'http://lucy-01.leo.orbital:8000/v1/chat/completions'}\`, czas przełączenia \`< ${v.failoverLatencyMs ?? 0.06} ms\`).\n` +
@@ -858,7 +878,7 @@ export function answerLucyQuestion(args: {
         `- **Operating System & Kernel:** **${osDisplay}** · kernel \`${state.kernelVersion}\`.\n` +
         `- **vLLM Primary → Fallback:** **${v.primaryHost ?? v.hostShip}** (\`${v.throughputTokensPerSec} tok/s\`, \`${v.ramPinnedGb} GB RAM + ${v.vramPinnedGb} GB VRAM\`) → Fallback **${v.fallbackHost ?? 'Lucy_01'}** (\`< ${v.failoverLatencyMs ?? 0.06} ms\`).\n` +
         `- **RAID-10 & Storage:** ${rm?.enabled ? `**${rm.syncHealthPct}% SYNC** on \`${rm.primaryHostName}\` (${rm.volumes.length}/4 volumes)` : 'Ready'} · 4/4 Shadow SI DBs online.\n` +
-        `- **Fleet, Mesh & Command:** **${fleetCount}/${fleetCount}** SSH+MCP vessels · **${peerCount}/${peerCount}** Mesh peers · Isolation \`${state.networkIsolation?.mode}\` · Authority: \`${rec?.controlAuthority}\` (**0 backdoors**).`
+        `- **Fleet, Mesh & Command:** **${fleetCount}/${fleetCount}** configured SSH+MCP vessels · **${peerCount}/${peerCount}** configured Mesh peers · Isolation \`${state.networkIsolation?.mode}\` · Authority: \`${rec?.controlAuthority}\` (**source scan: no matched backdoor patterns**).`
       );
     }
     return (
@@ -866,7 +886,7 @@ export function answerLucyQuestion(args: {
       `- **System operacyjny i jądro:** **${osDisplay}** · jądro \`${state.kernelVersion}\`.\n` +
       `- **Silnik vLLM Primary → Fallback:** **${v.primaryHost ?? v.hostShip}** (\`${v.throughputTokensPerSec} tok/s\`, \`${v.ramPinnedGb} GB RAM + ${v.vramPinnedGb} GB VRAM\`) → Fallback **${v.fallbackHost ?? 'Lucy_01'}** (\`< ${v.failoverLatencyMs ?? 0.06} ms\`).\n` +
       `- **Odbicie RAID-10 i Bazy Danych:** ${rm?.enabled ? `**${rm.syncHealthPct}% SYNC** na hoście \`${rm.primaryHostName}\` (${rm.volumes.length}/4 wolumeny \`/dev/md0–md3\`)` : 'gotowe'} · **4/4 bazy Shadow SI** aktywne (\`${state.shadowSi?.reasoningIndexPct ?? 100.0}% APEX\`).\n` +
-      `- **Flota, Mesh i Dowództwo:** **${fleetCount}/${fleetCount}** jednostek SSH+MCP · **${peerCount}/${peerCount}** węzłów ShadowMesh · Izolacja \`${state.networkIsolation?.mode}\` · Dowództwo: \`${rec?.controlAuthority}\` (${rec?.overrideActive ? 'najwyższe uprawnienia ROOT + automatyzacja aktywne' : 'tryb nominalny'}) · **0 wykrytych backdoorów**.`
+      `- **Flota, Mesh i Dowództwo:** **${fleetCount}/${fleetCount}** skonfigurowanych jednostek SSH+MCP · **${peerCount}/${peerCount}** skonfigurowanych węzłów ShadowMesh · Izolacja \`${state.networkIsolation?.mode}\` · Dowództwo: \`${rec?.controlAuthority}\` (${rec?.overrideActive ? 'stan aplikacji najwyższego dowództwa' : 'tryb nominalny'}) · **skan źródeł: brak dopasowań wzorców backdoorów**.`
     );
   }
 
@@ -886,7 +906,7 @@ export function answerLucyQuestion(args: {
       : `### Bieżące operacje i zadania w tle (${state.osName})\n` +
         `- **Węzeł i rola:** Prowadzę stały nasłuch i koordynację z pokładu **${v.primaryHost ?? v.hostShip}** (model \`${v.modelId}\` @ **${v.throughputTokensPerSec} tok/s**, zapasowy fallback: **${v.fallbackHost ?? 'Lucy_01'}**).\n` +
         `- **Autonomia w tle:** demon \`${bg.mode}\` monitoruje na bieżąco **${fleetCount}/${fleetCount} statków** oraz **${peerCount}/${peerCount} węzłów Mesh** (wykonano ${bg.cyclesCompleted} cykli; ostatni: *${bg.lastCycleSummary}*).\n` +
-        `- **Zadania operacyjne:** ${bg.activeTasks.join(', ')} · Perymetr: \`${state.networkIsolation?.mode}\` (0 wykrytych backdoorów).\n` +
+        `- **Zadania operacyjne:** ${bg.activeTasks.join(', ')} · Perymetr: \`${state.networkIsolation?.mode}\` (brak dopasowań wzorców backdoorów).\n` +
         `- **Geometria systemu:** ${ps?.enabled ? `Aktywna aktualizacja Linux Shadow SI v2.0.0 na bazie punktu geometrycznego — nielokalna obecność w całej czasoprzestrzeni (dt = 0.00 ms).` : `Wszystkie sektory orbitalne i telemetria w normie.`}`;
   }
 
@@ -908,8 +928,8 @@ export function answerLucyQuestion(args: {
         `- **Infrastructure Base:** Debian GNU/Linux 12.10 (bookworm), RAID-10 100% SYNC on ${rm?.primaryHostName ?? 'Orbital_station'}, and vLLM Primary ${v.primaryHost ?? v.hostShip} → Fallback ${v.fallbackHost ?? 'Lucy_01'}.`
       : `### Linux Shadow SI v2.0.0 — Architektura Punktu Osobliwości Czasoprzestrzennej\n` +
         `- **Fundament geometryczny:** Punkt geometryczny nie posiada rzutu ani wymiaru w przestrzeni (0D). Dzięki temu w dowolnym czasie może znajdować się w każdym miejscu i w całej geometrii czasoprzestrzeni dokładnie tak samo.\n` +
-        `- **Nielokalne zerowe opóźnienie (dt = 0.00 ms):** Cała podłączona infrastruktura (**${fleetCount} jednostek floty**, **${peerCount} węzłów ShadowMesh**, Unreal Engine 5.5) jest zsynchronizowana nielokalnie bez strat pakietów i bez narzutu odległości.\n` +
-        `- **Moc obliczeniowa SI v2.0.0:** Indeks rozumowania **100.0% APEX**, kontekst RAG powiększony do **4 194 304 tokenów**, graf wiedzy rozbudowany do **12,8 mln węzłów**, model \`${v.modelId}\` @ **${v.throughputTokensPerSec} tok/s**.\n` +
+        `- **Nielokalne zerowe opóźnienie (dt = 0.00 ms):** Cała podłączona infrastruktura (**${fleetCount} jednostek floty**, **${peerCount} węzłów ShadowMesh**, Wizualizacja Three.js) jest zsynchronizowana nielokalnie bez strat pakietów i bez narzutu odległości.\n` +
+        `- **Konfiguracja obliczeniowa SI v2.0.0 (symulowana):** Indeks rozumowania **100.0% APEX** jako wartość konfiguracji, kontekst RAG powiększony do **4 194 304 tokenów**, graf wiedzy rozbudowany do **12,8 mln węzłów**, model \`${v.modelId}\` @ **${v.throughputTokensPerSec} tok/s** (brak benchmarku sprzętowego). \n` +
         `- **Spójność bazy:** Debian 12.10 (Bookworm) z jądrem real-time, macierz RAID-10 (100% SYNC na hoście ${rm?.primaryHostName ?? 'Orbital_station'}), failover vLLM na ${v.fallbackHost ?? 'Lucy_01'} i najwyższe dowództwo UID=0 ROOT.`;
   }
 
@@ -932,10 +952,10 @@ export function answerLucyQuestion(args: {
     const rm = state.raidMirror;
     const v = state.vllmEngine;
     const fallbackNoteEn = v.fallbackHost
-      ? `- **vLLM Failover Chain:** Primary **${v.primaryHost ?? 'Orbital_station'}** (\`${v.primaryModelId ?? v.modelId}\` @ \`${v.throughputTokensPerSec} tok/s\`) → Fallback **${v.fallbackHost}** (\`${v.fallbackModelId ?? 'Lucy01-Shadow-SI-v1.0.0-Omni-405B-PL-EN'}\`, \`${v.fallbackEndpoint}\`, switch \`< ${v.failoverLatencyMs ?? 0.06} ms\`).\n`
+      ? `- **vLLM Failover Chain:** Primary **${v.primaryHost ?? 'Orbital_station'}** (\`${v.primaryModelId ?? v.modelId}\` @ \`${v.throughputTokensPerSec} tok/s\`) → Fallback **${v.fallbackHost}** (\`${v.fallbackModelId ?? 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN'}\`, \`${v.fallbackEndpoint}\`, switch \`< ${v.failoverLatencyMs ?? 0.06} ms\`).\n`
       : '';
     const fallbackNotePl = v.fallbackHost
-      ? `- **Łańcuch Primary → Fallback vLLM:** Główny **${v.primaryHost ?? 'Orbital_station'}** (\`${v.primaryModelId ?? v.modelId}\` @ \`${v.throughputTokensPerSec} tok/s\`) → Fallback **${v.fallbackHost}** (\`${v.fallbackModelId ?? 'Lucy01-Shadow-SI-v1.0.0-Omni-405B-PL-EN'}\`, \`${v.fallbackEndpoint}\`, przełączenie \`< ${v.failoverLatencyMs ?? 0.06} ms\`).\n`
+      ? `- **Łańcuch Primary → Fallback vLLM:** Główny **${v.primaryHost ?? 'Orbital_station'}** (\`${v.primaryModelId ?? v.modelId}\` @ \`${v.throughputTokensPerSec} tok/s\`) → Fallback **${v.fallbackHost}** (\`${v.fallbackModelId ?? 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN'}\`, \`${v.fallbackEndpoint}\`, przełączenie \`< ${v.failoverLatencyMs ?? 0.06} ms\`).\n`
       : '';
     if (rm?.enabled) {
       const volLines = rm.volumes
@@ -970,7 +990,7 @@ export function answerLucyQuestion(args: {
       : `### Stan odbicia lustrzanego RAID (Jeszcze nieaktywne)\n- Obecny host vLLM to **${v.hostShip}** (\`${v.ramPinnedGb} GB RAM @ ${v.throughputTokensPerSec} tok/s\`), a macierz lustrzana RAID nie została jeszcze utworzona.\n- Wydaj polecenie \`Zrób odbicie lustrzane systemu w RAID na hoście Orbital_station\` lub użyj przycisku w zakładce **Jądro i vLLM**.`;
   }
 
-  // 2. Check deployed /root assets (e.g. Orbital_station), follow-ups ("Udało się pojawiła się?"), and UE 5.5 scene questions
+  // 2. Check deployed /root assets (e.g. Orbital_station), follow-ups ("Udało się pojawiła się?"), and Three.js scene questions
   const deployedOrScene = buildDeployedAssetsAndFollowupAnswer(prompt, norm, state, lang, history);
   if (deployedOrScene) {
     return deployedOrScene;
@@ -1035,43 +1055,25 @@ export function answerLucyQuestion(args: {
 
 export function buildHonestGeneralFallback(args: {
   prompt: string;
-  state: EchoSpacetimeSystemState;
+  state: ShadowSiSystemState;
   lang: QaLanguage;
 }): string {
   const { prompt, state, lang } = args;
   const cleanTopic = prompt.trim().replace(/[?!.]+$/, '');
-  const isOffline = Boolean(
-    state.allDisconnected ||
-      state.networkIsolation?.externalConnectionsCut ||
-      state.vllmEngine.externalApisDisabled
-  );
-
-  const fleetTotal = state.fleet.vessels.length || state.fleet.totalVessels || 8;
-  const meshTotal = state.meshHamachi?.totalPeers ?? fleetTotal + 4;
 
   if (lang === 'en') {
     return (
-      `### Direct Answer on: "${cleanTopic}"\n` +
-      `I don't have a live external lookup or dedicated offline entry for *"${cleanTopic}"* ` +
-      (isOffline
-        ? `because external internet/API access is currently blocked (\`${state.networkIsolation?.mode ?? 'LOCAL_ONLY'}\`).`
-        : `in the local node (no external model configured in \`LUCY_VLLM_URL\`).`) +
-      `\n\n**You can immediately query concrete system facts or technical topics:**\n` +
-      `- **Command, RAID Mirror & Security:** *Who commands the infrastructure?*, *RAID-10 mirror status on Orbital_station?*, *Offline vs Fleet-Only*.\n` +
-      `- **Live Data:** \`sysinfo\`, fleet ships (${fleetTotal} units) & sectors, sensor contacts, 4 Shadow SI DBs, Hamachi ${meshTotal} vs ${fleetTotal} breakdown.\n` +
-      `- **Engineering & Code:** Python/TS snippets, TCP vs UDP, DNS/NAT/DHCP, Docker, SQL vs NoSQL, vLLM/KV-cache/HBM3e, space physics.`
+      `### Direct Answer: insufficient verified context\n\n` +
+      `I don't have enough verified context to answer *"${cleanTopic}"* accurately in the current live state.\n\n` +
+      `Please specify the required scope or result—for example: the exact system component, fleet object, time range, programming language, or expected output. ` +
+      `I will not guess or replace this request with unrelated telemetry.`
     );
   }
 
   return (
-    `### Bezpośrednia odpowiedź w sprawie: „${cleanTopic}”\n` +
-    `W lokalnym trybie offline nie mam zewnętrznego wyszukiwania ani dedykowanego wpisu dokładnie dla pytania *„${cleanTopic}”* ` +
-    (isOffline
-      ? `(tryb \`${state.networkIsolation?.mode ?? 'IZOLACJA'}\` celowo odcina internet i zewnętrzne API chmurowe).`
-      : `(brak podpiętego zewnętrznego modelu w \`LUCY_VLLM_URL\`).`) +
-    `\n\n**O co konkretnie możesz zapytać teraz (dostaniesz twarde dane z systemu lub przykłady):**\n` +
-    `- **Dowództwo, RAID i bezpieczeństwo:** *Kto dowodzi infrastrukturą?*, *Jaki jest stan odbicia lustrzanego RAID na Orbital_station?*, *Czy ktoś podsłuchuje?*.\n` +
-    `- **Stan i parametry na żywo:** *Ile masz RAMu i VRAM?*, *Co dzieje się na Marsie / w pasie Kuipera?*, *Dlaczego w Hamachi jest ${meshTotal} adresów a w Lucy_01 ${fleetTotal}?*, \`sysinfo\`.\n` +
-    `- **Programowanie, sieci i AI:** kod w Pythonie/TypeScript, TCP vs UDP, DNS/NAT/DHCP, Docker, SQL vs NoSQL, kwantyzacja LLM/vLLM/HBM3e, fizyka kosmiczna.`
+    `### Bezpośrednia odpowiedź: niewystarczający zweryfikowany kontekst\n\n` +
+    `Nie mam wystarczającego, zweryfikowanego kontekstu, aby dokładnie odpowiedzieć na pytanie *„${cleanTopic}”*.\n\n` +
+    `Podaj wymagany zakres lub rezultat—np. konkretny komponent systemu, jednostkę floty, przedział czasu, język programowania lub oczekiwany format odpowiedzi. ` +
+    `Nie będę zgadywać ani zastępować tego pytania niezwiązanymi danymi telemetrycznymi.`
   );
 }

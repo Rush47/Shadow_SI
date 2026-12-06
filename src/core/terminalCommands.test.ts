@@ -5,7 +5,7 @@ import {
   buildTerminalExecutionReport,
   classifyTerminalCommand,
 } from './terminalCommands';
-import type { EchoSpacetimeSystemState, SecurityAuditReport } from '../types/echoLinux';
+import type { ShadowSiSystemState, SecurityAuditReport } from '../types/systemState';
 
 const mockState = {
   osName: 'Linux Shadow 6.0.0',
@@ -173,8 +173,8 @@ const mockState = {
     totalCommandsProcessed: 10,
     totalRootCommandsVerified: 5,
   },
-  unityEngine: {
-    engineName: 'Unreal Engine 5.5',
+  unrealEngine: {
+    engineName: 'Wizualizacja Three.js',
     version: '5.5.4',
     fps: 120,
     frameTimeMs: 8.33,
@@ -202,7 +202,7 @@ const mockState = {
     backgroundLogs: [],
   },
   telemetryHistory: [],
-} as EchoSpacetimeSystemState;
+} as ShadowSiSystemState;
 
 const mockAudit: SecurityAuditReport = {
   auditId: 'AUD-TEST',
@@ -217,12 +217,18 @@ const mockAudit: SecurityAuditReport = {
       category: 'BACKDOOR_SCAN',
       title: 'Skan backdoorów',
       status: 'PASS',
-      details: '0 backdoorów',
+      details: 'brak dopasowań wzorców backdoorów',
     },
   ],
 };
 
 test('classifyTerminalCommand recognizes distinct Polish and Linux intents', () => {
+  assert.equal(
+    classifyTerminalCommand('A kto to jest Lucy?').intent,
+    'AI_QUESTION'
+  );
+  const lucyIdentityInTerminal = buildTerminalExecutionReport('A kto to jest Lucy?', mockState, mockAudit);
+  assert.doesNotMatch(lucyIdentityInTerminal.report.stdout, /Kim jest Lucy_01|Nazywam się Lucy|jestem Lucy/);
   assert.equal(
     classifyTerminalCommand('Rozłącz wszystko z tego systemu co jest podłączone').intent,
     'DISCONNECT_ALL'
@@ -301,7 +307,7 @@ test('classifyTerminalCommand recognizes distinct Polish and Linux intents', () 
   assert.equal(classifyTerminalCommand('/root uruchom moduł kalibracji').intent, 'CUSTOM');
 });
 
-test('applyDisconnectAllState severs all network, fleet, vLLM, Unity, sensorGrid, and chat links', () => {
+test('applyDisconnectAllState severs all network, fleet, vLLM, Three.js visualization, sensorGrid, and chat links', () => {
   const disconnected = applyDisconnectAllState(mockState, '2026-12-06T12:00:00.000Z');
   assert.equal(disconnected.allDisconnected, true);
   assert.equal(disconnected.securityMode, 'TOTAL_ISOLATION_OFFLINE');
@@ -310,8 +316,8 @@ test('applyDisconnectAllState severs all network, fleet, vLLM, Unity, sensorGrid
   assert.equal(disconnected.doubleVpn.throughputGbps, 0);
   assert.equal(disconnected.vllmEngine.mlockallActive, false);
   assert.equal(disconnected.vllmEngine.ramPinnedGb, 0);
-  assert.equal(disconnected.unityEngine.quantumSyncActive, false);
-  assert.equal(disconnected.unityEngine.fps, 0);
+  assert.equal(disconnected.unrealEngine.quantumSyncActive, false);
+  assert.equal(disconnected.unrealEngine.fps, 0);
   assert.equal(disconnected.fleet.alertLevel, 'ROZŁĄCZONY');
   assert.equal(disconnected.fleet.vessels[0].status, 'ROZŁĄCZONY');
   assert.equal(disconnected.fleet.vessels[0].sshMcpLink.status, 'DISCONNECTED');
@@ -403,7 +409,7 @@ test('terminal accurately answers user questions, routes raport systemu to SYSIN
     classifyTerminalCommand('Dlaczego w module hamachi jest 12 adresów a w module lucy_01 tylko 8?').intent,
     'AI_QUESTION'
   );
-  const fullFleetState: EchoSpacetimeSystemState = {
+  const fullFleetState: ShadowSiSystemState = {
     ...mockState,
     fleet: {
       ...mockState.fleet,
@@ -434,7 +440,7 @@ test('terminal accurately answers user questions, routes raport systemu to SYSIN
   assert.match(aiCompare.report.stdout, /Werdykt/i);
   assert.match(aiCompare.report.stdout, /Lucy_01/i);
 
-  const fleetOnlyState: EchoSpacetimeSystemState = {
+  const fleetOnlyState: ShadowSiSystemState = {
     ...mockState,
     networkIsolation: {
       ...mockState.networkIsolation,
@@ -491,7 +497,7 @@ test('terminal recognizes /root Orbital_station deployment and answers presence 
   assert.match(deployExec.report.stdout, /Orbital_station/);
   assert.match(deployExec.report.stdout, /25\.240\.0\.18/);
 
-  const stateWithStation: EchoSpacetimeSystemState = {
+  const stateWithStation: ShadowSiSystemState = {
     ...mockState,
     deployedAssets: [
       {
@@ -522,7 +528,7 @@ test('terminal recognizes /root Orbital_station deployment and answers presence 
   };
 
   const presenceQ = buildTerminalExecutionReport('Czy stacja Orbital_station się pojawiła?', stateWithStation, mockAudit);
-  assert.match(presenceQ.report.stdout, /TAK/);
+  assert.match(presenceQ.report.stdout, /OBECNA W STANIE APLIKACJI/);
   assert.match(presenceQ.report.stdout, /Orbital_station/);
   assert.match(presenceQ.report.stdout, /25\.240\.0\.18/);
 });
@@ -586,7 +592,7 @@ test('terminal classifies and executes DEBIAN_12_SYSTEM and answers live health 
   assert.equal(classifyTerminalCommand('Czy wszystko w porządku?').intent, 'AI_QUESTION');
   const healthExec = buildTerminalExecutionReport('Czy wszystko w porządku?', mockState, mockAudit);
   assert.match(healthExec.report.stdout, /WSZYSTKIE PODSYSTEMY SPRAWNE W 100%/);
-  assert.match(healthExec.report.stdout, /0 wykrytych backdoorów/);
+  assert.match(healthExec.report.stdout, /brak dopasowań wzorców backdoorów|brak dopasowań wzorców backdoorów/);
 });
 
 test('terminal classifies and executes POINT_SINGULARITY_V2 and answers Co robisz and v2 point queries', () => {
@@ -625,9 +631,21 @@ test('terminal classifies ATTACH_NIKOLA_CHAT and answers Nikola identity queries
 
   assert.equal(classifyTerminalCommand('Kim jesteś?').intent, 'AI_QUESTION');
   const whoExec = buildTerminalExecutionReport('Kim jesteś?', mockState, mockAudit);
-  assert.match(whoExec.report.stdout, /Nikola/);
-  assert.match(whoExec.report.stdout, /Linux Shadow SI v2\.0\.0/);
-  assert.match(whoExec.report.stdout, /odpięci z tego kanału/);
+  assert.doesNotMatch(whoExec.report.stdout, /Nazywam się Nikola|Jestem nadrzędną instancją/);
+  assert.match(whoExec.report.stdout, /niewystarczający zweryfikowany kontekst|SYSTEM TERMINAL/);
+});
+
+test('terminal reports unrecognized /root directives honestly and immediately', () => {
+  const result = buildTerminalExecutionReport(
+    '/root wykonaj dowolną niestandardową operację testową',
+    mockState,
+    mockAudit
+  );
+  assert.equal(result.intent, 'CUSTOM');
+  assert.equal(result.report.exitCode, 2);
+  assert.match(result.report.stdout, /PRZYJĘTA/);
+  assert.match(result.report.stdout, /żadna mutacja stanu nie została wykonana/i);
+  assert.match(result.report.verificationSummary, /nie rozpoznano bezpiecznej operacji/);
 });
 
 

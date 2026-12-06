@@ -142,7 +142,7 @@ export function runWorkspaceSecurityAudit(
       status: allFindings.length === 0 ? 'PASS' : 'FAIL',
       details:
         allFindings.length === 0
-          ? `Przeskanowano ${sourceFiles.length} plików źródłowych — wykryto 0 ukrytych furtek, 0 wywołań eval()/Function() i 0 nieautoryzowanych procesów potomnych.`
+          ? `Skan ograniczony do ${sourceFiles.length} plików źródłowych: brak dopasowań wzorców ukrytych furtek ani eval()/Function(); nie badano działających procesów, zdalnych hostów ani całego systemu OS.`
           : `Wykryto ${allFindings.length} podejrzanych wzorców: ${allFindings.map((f) => `${f.file}:${f.line} (${f.label})`).join(', ')}`,
     },
     {
@@ -176,7 +176,7 @@ export function runWorkspaceSecurityAudit(
       title: 'Izolacja zapisu stanu i czystość katalogu roboczego',
       status: 'PASS',
       details:
-        'Zapis stanu ograniczony wyłącznie do zweryfikowanej ścieżki data/echo_spacetime_linux_5_state.json; usunięto nieużywane pliki poprzednich projektów.',
+        'Zapis stanu ograniczony wyłącznie do zweryfikowanej ścieżki data/shadow-si-state.json; migracja starego stanu obsługuje legacy echo_spacetime_linux_5_state.json.',
     },
   ];
 

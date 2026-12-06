@@ -9,9 +9,9 @@ import {
   createDefaultSensorGrid,
   createFullLucyFleetVessels,
 } from './sensorMesh';
-import type { EchoSpacetimeSystemState } from '../types/echoLinux';
+import type { ShadowSiSystemState } from '../types/systemState';
 
-function buildFixtureState(): EchoSpacetimeSystemState {
+function buildFixtureState(): ShadowSiSystemState {
   const now = '2026-12-06T12:00:00.000Z';
   const vessels = createFullLucyFleetVessels(now);
   const sensorGrid = createDefaultSensorGrid(now);
@@ -132,8 +132,8 @@ function buildFixtureState(): EchoSpacetimeSystemState {
       totalCommandsProcessed: 1,
       totalRootCommandsVerified: 1,
     },
-    unityEngine: {
-      engineName: 'Unreal Engine 5.5',
+    unrealEngine: {
+      engineName: 'Wizualizacja Three.js',
       version: '5.5.4',
       fps: 144,
       frameTimeMs: 6.94,

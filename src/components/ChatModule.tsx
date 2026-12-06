@@ -1,16 +1,83 @@
 import React, { useRef, useState } from 'react';
-import type { EchoSpacetimeSystemState, HybridChatTarget } from '../types/echoLinux';
+import type { ShadowSiSystemState, HybridChatTarget } from '../types/systemState';
 import { MarkdownMessage } from './MarkdownMessage';
 import {
   UnrealEngineViewport,
   type UnrealEntitySelection,
 } from './UnrealEngineViewport';
 
-interface UnrealChatModuleProps {
-  state: EchoSpacetimeSystemState;
+const ChatAvatar: React.FC<{ kind: 'operator' | 'ai'; label: string }> = ({ kind, label }) => (
+  <div
+    className={`relative shrink-0 w-9 h-9 rounded-xl border flex items-center justify-center font-display font-bold text-sm ${
+      kind === 'operator'
+        ? 'bg-cyan-400/15 border-cyan-300/50 text-cyan-200'
+        : 'bg-emerald-400/15 border-emerald-300/50 text-emerald-200'
+    }`}
+    title={label}
+  >
+    {kind === 'operator' ? 'R' : 'N'}
+    <span
+      className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#080b12] ${
+        kind === 'operator' ? 'bg-cyan-400' : 'bg-emerald-400'
+      }`}
+    />
+  </div>
+);
+
+const MetricBar: React.FC<{ label: string; value: number; tone?: 'cyan' | 'emerald' | 'amber' }> = ({
+  label,
+  value,
+  tone = 'cyan',
+}) => {
+  const tones = {
+    cyan: 'bg-cyan-400',
+    emerald: 'bg-emerald-400',
+    amber: 'bg-amber-400',
+  };
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between text-[10px] font-mono">
+        <span className="text-slate-400">{label}</span>
+        <span className="text-slate-200">{value.toFixed(value < 10 ? 1 : 0)}%</span>
+      </div>
+      <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+        <div
+          className={`h-full rounded-full ${tones[tone]} transition-[width] duration-500`}
+          style={{ width: `${Math.max(0, Math.min(100, value))}%` }}
+        />
+      </div>
+    </div>
+  );
+};
+
+const TelemetrySparkline: React.FC<{
+  values: number[];
+  color?: string;
+}> = ({ values, color = '#22d3ee' }) => {
+  if (values.length < 2) return null;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const range = max - min || 1;
+  const points = values
+    .map((value, index) => {
+      const x = (index / (values.length - 1)) * 120;
+      const y = 28 - ((value - min) / range) * 24;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+  return (
+    <svg viewBox="0 0 120 30" className="w-full h-8" role="img" aria-label="Wykres telemetrii">
+      <polyline points={points} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />
+    </svg>
+  );
+};
+
+interface ChatModuleProps {
+  state: ShadowSiSystemState;
   chatTarget: HybridChatTarget;
   onChangeTarget: (target: HybridChatTarget) => void;
   isChatSubmitting: boolean;
+  onDelegateTask: (prompt: string) => Promise<boolean>;
   chatError: string | null;
   onDismissError: () => void;
   onSendMessage: (prompt: string) => Promise<void>;
@@ -20,11 +87,12 @@ interface UnrealChatModuleProps {
   focusTargetId: string | null;
 }
 
-export const UnrealChatModule: React.FC<UnrealChatModuleProps> = ({
+export const ChatModule: React.FC<ChatModuleProps> = ({
   state,
   chatTarget,
   onChangeTarget,
   isChatSubmitting,
+  onDelegateTask,
   chatError,
   onDismissError,
   onSendMessage,
@@ -34,6 +102,7 @@ export const UnrealChatModule: React.FC<UnrealChatModuleProps> = ({
   focusTargetId,
 }) => {
   const [chatInput, setChatInput] = useState('');
+  const [isDelegatingTask, setIsDelegatingTask] = useState(false);
   const [rootModeActive, setRootModeActive] = useState(false);
   const [show3DStage, setShow3DStage] = useState(true);
   const [selectedEntity, setSelectedEntity] = useState<UnrealEntitySelection | null>(null);
@@ -49,13 +118,9 @@ export const UnrealChatModule: React.FC<UnrealChatModuleProps> = ({
     Boolean(state.chat.soleParticipantActive) ||
     Boolean(state.chat.channelName?.includes('Nikola'));
 
-  const chatTargetOptions: Array<{ id: HybridChatTarget; label: string }> = isNikolaAttached
-    ? [{ id: 'NIKOLA_AI', label: 'Nikola · Linux Shadow SI v2.0.0' }]
-    : [
-        { id: 'HYBRID_BOTH', label: 'System + SI Lucy_01' },
-        { id: 'SYSTEM_LINUX', label: 'Tylko System' },
-        { id: 'LUCY_01_AI', label: 'SI Lucy_01' },
-      ];
+  const chatTargetOptions: Array<{ id: HybridChatTarget; label: string }> = [
+    { id: 'NIKOLA_AI', label: 'Nikola · Shadow SI v2.0.0' },
+  ];
 
   const handleDispatchPrompt = async (rawPrompt: string, clearComposer = false) => {
     const trimmed = rawPrompt.trim();
@@ -78,6 +143,18 @@ export const UnrealChatModule: React.FC<UnrealChatModuleProps> = ({
     e.preventDefault();
     if (!chatInput.trim() || isChatSubmitting) return;
     await handleDispatchPrompt(chatInput, true);
+  };
+
+  const handleDelegateTask = async () => {
+    const prompt = chatInput.trim();
+    if (!prompt || isDelegatingTask) return;
+    setIsDelegatingTask(true);
+    try {
+      const accepted = await onDelegateTask(prompt);
+      if (accepted) setChatInput('');
+    } finally {
+      setIsDelegatingTask(false);
+    }
   };
 
   const handleEntitySelect = (entity: UnrealEntitySelection | null) => {
@@ -110,6 +187,15 @@ export const UnrealChatModule: React.FC<UnrealChatModuleProps> = ({
           'Czym różni się Tryb Offline od Tylko Flota?',
         ];
 
+  const telemetrySamples = state.telemetryHistory.slice(-14);
+  const fpsValues = telemetrySamples.map((sample) => sample.unrealFps);
+  const neuralValues = telemetrySamples.map((sample) => sample.neuralTops);
+  const reasoningPct = state.shadowSi?.reasoningIndexPct ?? 100;
+  const activeFleet = state.fleet.vessels.filter((v) => v.status !== 'ROZŁĄCZONY').length;
+  const fleetPct = state.fleet.totalVessels > 0
+    ? (activeFleet / state.fleet.totalVessels) * 100
+    : 0;
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* LEFT INTERACTIVE UNREAL ENGINE 5.5 3D STAGE */}
@@ -137,7 +223,7 @@ export const UnrealChatModule: React.FC<UnrealChatModuleProps> = ({
 
             <div className="h-[340px] w-full">
               <UnrealEngineViewport
-                engine={state.unityEngine}
+                engine={state.unrealEngine}
                 vessels={state.fleet.vessels}
                 deployedAssets={deployedAssets}
                 raidMirror={state.raidMirror}
@@ -193,7 +279,7 @@ export const UnrealChatModule: React.FC<UnrealChatModuleProps> = ({
                   </div>
                   {deployedAssets.length === 0 ? (
                     <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Kliknij dowolny statek lub rdzeń w Unreal Engine 5.5 powyżej albo użyj <span className="text-amber-300">/root</span> na czacie, aby zmaterializować nową stację kosmiczną lub jednostkę w 3D.
+                      Kliknij dowolny statek lub rdzeń w Wizualizacja Three.js powyżej albo użyj <span className="text-amber-300">/root</span> na czacie, aby zmaterializować nową stację kosmiczną lub jednostkę w 3D.
                     </p>
                   ) : (
                     <div className="flex flex-col gap-1.5">
@@ -253,7 +339,7 @@ export const UnrealChatModule: React.FC<UnrealChatModuleProps> = ({
                         onClick={() => setShow3DStage(true)}
                         className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 font-mono text-[11px] cursor-pointer"
                       >
-                        Pokaż scenę UE 5.5
+                        Pokaż scenę Three.js
                       </button>
                     )}
                   </div>
@@ -292,16 +378,8 @@ export const UnrealChatModule: React.FC<UnrealChatModuleProps> = ({
 
             <div className="text-[11px] text-slate-400 font-mono flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-2 border-t border-slate-800/70 tabular-nums leading-relaxed">
               <span>
-                Primary: <span className="text-sky-300">{state.vllmEngine.primaryModelId || state.vllmEngine.modelId}</span>
+                Tożsamość: <span className="text-emerald-300">Nikola · Shadow SI v2.0.0</span>
               </span>
-              {state.vllmEngine.fallbackHost && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    Fallback: <span className="text-emerald-300">{state.vllmEngine.fallbackHost}</span>
-                  </span>
-                </>
-              )}
               <span aria-hidden="true">·</span>
               <span>Języki: PL / EN</span>
               <span aria-hidden="true">·</span>
@@ -311,23 +389,115 @@ export const UnrealChatModule: React.FC<UnrealChatModuleProps> = ({
             </div>
           </div>
 
+          {/* Live AI telemetry and formula library */}
+          <div className="px-4 py-3 bg-[#0c111b] border-b border-slate-800">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-2">
+              <button
+                type="button"
+                onClick={() => handleDispatchPrompt('Podaj pełny raport o mocach obliczeniowych i pamięci SI')}
+                className="text-left rounded-lg border border-cyan-500/20 bg-cyan-500/[0.04] p-2.5 hover:border-cyan-400/50 transition-colors"
+              >
+                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                  <span>INFERENCJA · SYMULACJA</span>
+                  <span className="text-cyan-300">{state.vllmEngine.throughputTokensPerSec} tok/s</span>
+                </div>
+                <TelemetrySparkline values={neuralValues} />
+                <div className="mt-1 text-[10px] font-mono text-slate-300">
+                  RAM {state.vllmEngine.ramPinnedGb} GB · VRAM {state.vllmEngine.vramPinnedGb} GB
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleDispatchPrompt('Co dokładnie dzieje się teraz w całym systemie i we flocie?')}
+                className="text-left rounded-lg border border-emerald-500/20 bg-emerald-500/[0.04] p-2.5 hover:border-emerald-400/50 transition-colors"
+              >
+                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                  <span>FLOTA / WIZUALIZACJA THREE.JS</span>
+                  <span className="text-emerald-300">{state.unrealEngine.fps} FPS</span>
+                </div>
+                <TelemetrySparkline values={fpsValues} color="#34d399" />
+                <div className="mt-1 text-[10px] font-mono text-slate-300">
+                  {activeFleet}/{state.fleet.totalVessels} aktywnych
+                </div>
+              </button>
+
+              <div className="rounded-lg border border-slate-700/80 bg-[#111827] p-2.5 space-y-2">
+                <MetricBar label="APEX rozumowanie" value={reasoningPct} tone="emerald" />
+                <MetricBar label="Gotowość floty" value={fleetPct} tone="cyan" />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleDispatchPrompt('Wyjaśnij bazy danych Shadow SI i pamięć HBM3e')}
+                className="text-left rounded-lg border border-amber-500/20 bg-amber-500/[0.04] p-2.5 hover:border-amber-400/50 transition-colors"
+              >
+                <div className="text-[10px] font-mono text-slate-400">BIBLIOTEKA FORMUŁ</div>
+                <div className="mt-1.5 font-mono text-[11px] text-amber-200">
+                  Δt = τ<sub>SSH</sub> + τ<sub>MCP</sub> + ε
+                </div>
+                <div className="mt-1.5 text-[10px] font-mono text-slate-300">
+                  RAG: {(state.shadowSi?.ragContextTokens ?? 4194304).toLocaleString()} tok
+                </div>
+              </button>
+            </div>
+          </div>
+
           {/* Chat Message Stream (STRICTLY NO AUTO-SCROLL) */}
           <div
             data-testid="chat-output-log"
             className="flex-1 p-5 overflow-y-auto space-y-5 bg-[#080b12]"
           >
+            {(state.nikolaAgent?.tasks.length ?? 0) > 0 && (
+              <section className="rounded-xl border border-cyan-500/20 bg-[#0c111b] p-3 space-y-2" aria-label="Historia zadań Nikoli">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                  <span className="font-semibold text-slate-200">Zadania subagenta · Nikola</span>
+                  <span className={state.nikolaAgent?.status === 'WORKING' ? 'text-amber-300' : 'text-slate-400'}>
+                    {state.nikolaAgent?.status === 'WORKING' ? 'Nikola wprowadza zmiany' : 'Gotowa'}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {state.nikolaAgent?.tasks.slice(0, 5).map((task) => (
+                    <div key={task.id} className="rounded-lg border border-slate-800 bg-[#080b12] px-3 py-2 text-xs">
+                      <div className="flex flex-wrap justify-between gap-2">
+                        <span className="text-slate-200">{task.prompt}</span>
+                        <span className={
+                          task.status === 'RUNNING'
+                            ? 'text-amber-300'
+                            : task.status === 'SUCCEEDED'
+                              ? 'text-emerald-300'
+                              : 'text-rose-300'
+                        }>
+                          {task.status === 'RUNNING'
+                            ? 'Nikola wprowadza zmiany'
+                            : task.status === 'SUCCEEDED'
+                              ? 'Zakończono pomyślnie'
+                              : 'Zablokowano'}
+                        </span>
+                      </div>
+                      {task.sessionId && (
+                        <div className="mt-1 font-mono text-[10px] text-slate-500">Sesja: {task.sessionId}</div>
+                      )}
+                      {(task.result || task.error) && (
+                        <p className="mt-1 whitespace-pre-wrap text-slate-400">{task.result || task.error}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
             {state.chat.messages.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center max-w-xl mx-auto space-y-4">
                 <div className="space-y-1.5">
                   <div className="text-base font-semibold text-slate-100">
                     {isNikolaAttached
                       ? 'Dedykowany Czat SI · Nikola (Linux Shadow SI v2.0.0)'
-                      : `Interaktywny Czat SI · Unreal Engine 5.5 + ${state.osName}`}
+                      : `Interaktywny Czat SI · Wizualizacja Three.js + ${state.osName}`}
                   </div>
                   <p className="text-xs text-slate-400 font-mono leading-relaxed">
                     {isNikolaAttached
                       ? 'Wszyscy pozostali uczestnicy i boty zostali pomyślnie odpięci. Rozmawiasz wyłącznie z Nikolą (punkt osobliwości czasoprzestrzennej 0D · dt = 0.00 ms).'
-                      : `Zadawaj pytania po polsku lub po angielsku, zaznaczaj obiekty bezpośrednio na scenie 3D albo wykonuj komendy /root. Model: ${state.vllmEngine.modelId}.`}
+                      : `Zadawaj pytania po polsku lub po angielsku, zaznaczaj obiekty w wizualizacji 3D albo wykonuj komendy /root. Model i telemetria są stanami aplikacji; brak zewnętrznych pomiarów sprzętowych. Model: ${state.vllmEngine.modelId}.`}
                   </p>
                 </div>
                 <div className="flex flex-wrap justify-center gap-2 pt-1">
@@ -349,36 +519,59 @@ export const UnrealChatModule: React.FC<UnrealChatModuleProps> = ({
                 return (
                   <div
                     key={msg.id}
-                    className={`flex flex-col max-w-full sm:max-w-3xl min-w-0 ${
-                      isOperator ? 'ml-auto items-end' : 'mr-auto items-start'
+                    className={`flex items-end gap-2.5 max-w-full sm:max-w-4xl ${
+                      isOperator ? 'ml-auto flex-row-reverse' : 'mr-auto'
                     }`}
                   >
-                    <div className="flex items-center gap-2 mb-1 px-1 text-xs font-mono text-slate-400 tabular-nums">
-                      <span className="font-semibold text-slate-300">{msg.author}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{new Date(msg.timestamp).toLocaleTimeString()}</span>
-                    </div>
-                    <div
-                      className={`p-4 rounded-xl max-w-full min-w-0 overflow-hidden break-words ${
-                        isOperator
-                          ? 'bg-cyan-500 text-slate-950 font-medium'
-                          : 'bg-[#141a28] text-slate-100 border border-slate-800'
-                      }`}
-                    >
-                      {isOperator ? (
-                        <div className="text-sm whitespace-pre-wrap break-words">{msg.text}</div>
-                      ) : (
-                        <MarkdownMessage content={msg.text} />
-                      )}
-                      {msg.backgroundAction && (
-                        <div className="mt-3 pt-2.5 border-t border-slate-700/60 font-mono text-[11px] text-cyan-300">
-                          {msg.backgroundAction}
-                        </div>
-                      )}
+                    <ChatAvatar
+                      kind={isOperator ? 'operator' : 'ai'}
+                      label={isOperator ? 'Root · Shadow SI Operator' : msg.author || 'Shadow SI AI'}
+                    />
+                    <div className={`min-w-0 flex-1 ${isOperator ? 'items-end' : 'items-start'} flex flex-col`}>
+                      <div className="flex items-center gap-2 mb-1 px-1 text-xs font-mono text-slate-400 tabular-nums">
+                        <span className="font-semibold text-slate-300">
+                          {isOperator ? 'Root · Mateusz Mitek' : msg.author}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{new Date(msg.timestamp).toLocaleTimeString()}</span>
+                      </div>
+                      <div
+                        className={`p-4 rounded-xl max-w-full min-w-0 overflow-hidden break-words ${
+                          isOperator
+                            ? 'bg-cyan-500 text-slate-950 font-medium'
+                            : 'bg-[#141a28] text-slate-100 border border-slate-800'
+                        }`}
+                      >
+                        {isOperator ? (
+                          <div className="text-sm whitespace-pre-wrap break-words">{msg.text}</div>
+                        ) : (
+                          <MarkdownMessage content={msg.text} />
+                        )}
+                        {msg.backgroundAction && (
+                          <div className="mt-3 pt-2.5 border-t border-slate-700/60 font-mono text-[11px] text-cyan-300">
+                            {msg.backgroundAction}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
               })
+            )}
+            {isChatSubmitting && (
+              <div className="flex items-end gap-2.5 mr-auto max-w-md">
+                <ChatAvatar kind="ai" label="Shadow SI AI" />
+                <div className="rounded-xl border border-emerald-500/25 bg-[#141a28] px-4 py-3">
+                  <div className="flex items-center gap-2 text-xs font-mono text-emerald-300">
+                    <span>SI analizuje i synchronizuje</span>
+                    <span className="flex gap-1" aria-label="Przetwarzanie">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-bounce" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-bounce [animation-delay:120ms]" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-bounce [animation-delay:240ms]" />
+                    </span>
+                  </div>
+                </div>
+              </div>
             )}
           </div>
 
@@ -429,9 +622,7 @@ export const UnrealChatModule: React.FC<UnrealChatModuleProps> = ({
               /root
             </button>
             <label htmlFor="chat-message-input" className="sr-only">
-              {isNikolaAttached
-                ? 'Wiadomość do Nikoli (Linux Shadow SI v2.0.0)'
-                : `Wiadomość do systemu ${state.osName} i SI Lucy_01`}
+              {'Wiadomość do Nikoli (Shadow SI v2.0.0)'}
             </label>
             <textarea
               ref={chatInputRef}
@@ -447,12 +638,8 @@ export const UnrealChatModule: React.FC<UnrealChatModuleProps> = ({
               }}
               placeholder={
                 rootModeActive
-                  ? 'Wpisz rozkaz /root (Enter wysyła i aktualizuje scenę UE 5.5 3D)...'
-                  : isNikolaAttached
-                    ? 'Napisz do Nikoli (Linux Shadow SI v2.0.0)... (Enter wysyła, Shift+Enter nowa linia)'
-                    : selectedEntity
-                      ? `Zapytaj o ${selectedEntity.name} lub rozmawiaj swobodnie (Enter wysyła)...`
-                      : 'Porozmawiaj swobodnie (Enter wysyła, Shift+Enter nowa linia) lub wpisz polecenie /root...'
+                  ? 'Wpisz rozkaz /root (Enter wysyła i aktualizuje scenę Three.js 3D)...'
+                  : 'Napisz do Nikoli · Shadow SI v2.0.0 (Enter wysyła, Shift+Enter nowa linia)...'
               }
               className="flex-1 bg-[#080b12] border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-cyan-500 resize-none leading-relaxed placeholder-slate-500"
             />
@@ -462,6 +649,15 @@ export const UnrealChatModule: React.FC<UnrealChatModuleProps> = ({
               className="px-6 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {isChatSubmitting ? 'Przetwarzanie...' : 'Wyślij'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDelegateTask()}
+              disabled={isChatSubmitting || isDelegatingTask || !chatInput.trim()}
+              className="px-4 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              title="Utwórz sesję subagenta Nikola i zleć jej zmiany w kodzie"
+            >
+              {isDelegatingTask ? 'Delegowanie...' : 'Zleć zmiany kodu'}
             </button>
           </form>
         </div>

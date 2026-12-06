@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ShadowSiMigrationState, SiDatabaseSource } from '../types/echoLinux';
+import type { ShadowSiMigrationState, SiDatabaseSource } from '../types/systemState';
 
 interface ShadowSiPanelProps {
   shadowSi: ShadowSiMigrationState;
@@ -23,12 +23,12 @@ function getDbStatusMeta(status: SiDatabaseSource['status']): {
     return { label: 'OFFLINE', cls: 'text-rose-400' };
   }
   if (status === 'ISOLATED_LOCAL') {
-    return { label: 'IZOLOWANA FLOTA (LIVE)', cls: 'text-amber-300' };
+    return { label: 'IZOLOWANA FLOTA · STAN APLIKACJI', cls: 'text-amber-300' };
   }
   if (status === 'MIGRATED_RAG') {
     return { label: 'ZINDEKSOWANA · RAG 4K', cls: 'text-cyan-300' };
   }
-  return { label: 'LIVE SYNC', cls: 'text-emerald-400' };
+  return { label: 'ZSYNCHRONIZOWANO STAN APLIKACJI', cls: 'text-emerald-400' };
 }
 
 export const ShadowSiPanel: React.FC<ShadowSiPanelProps> = ({
@@ -81,7 +81,7 @@ export const ShadowSiPanel: React.FC<ShadowSiPanelProps> = ({
               onClick={onMigrateSi}
               className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold font-mono text-xs transition-colors whitespace-nowrap cursor-pointer"
             >
-              {busy ? 'Migracja...' : 'Przeprowadź migrację baz do SI v1.0.0'}
+              {busy ? 'Migracja...' : 'Przeprowadź migrację baz do SI v2.0.0'}
             </button>
           </div>
         </div>

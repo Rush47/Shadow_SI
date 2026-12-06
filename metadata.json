@@ -1,6 +1,6 @@
 {
-  "name": "Linux Shadow v5.0.0",
-  "description": "Przywrócony w pełni odblokowany system Linux Shadow v5.0.0 z obsługą statku Lucy_01, Double-VPN, sieci wewnętrznej i silnika vLLM w RAM",
+  "name": "Shadow SI v2.0.0",
+  "description": "Lokalny system Shadow SI v2.0.0 z terminalem, czatem Nikoli, subagentem zmian i wizualizacją 3D",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

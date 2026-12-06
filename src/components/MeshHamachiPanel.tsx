@@ -4,7 +4,7 @@ import type {
   MeshHamachiAppState,
   MeshHamachiPeer,
   MeshHamachiTopology,
-} from '../types/echoLinux';
+} from '../types/systemState';
 
 interface MeshHamachiPanelProps {
   mesh: MeshHamachiAppState;
@@ -307,7 +307,7 @@ export const MeshHamachiPanel: React.FC<MeshHamachiPanelProps> = ({
           <div className="lg:col-span-7 bg-[#080b12] border border-slate-800 rounded-xl p-4 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
               <span className="font-semibold text-slate-100">
-                Topologia na żywo · {mesh.totalPeers} węzłów · {mesh.activeMeshLinks} łączy
+                Stan konfiguracyjny/symulowany · {mesh.totalPeers} węzłów · {mesh.activeMeshLinks} łączy
               </span>
               <span className="text-slate-400">
                 Kliknij dowolny węzeł, aby sprawdzić adresację 1.x / 2.x / 3.x / v6
@@ -571,7 +571,7 @@ export const MeshHamachiPanel: React.FC<MeshHamachiPanelProps> = ({
                 Macierz węzłów infrastruktury Mesh &amp; Hamachi ({filteredPeers.length}/{mesh.totalPeers})
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Pełna wielowarstwowa adresacja wszystkich komponentów Linux Shadow v6.0.0 oraz floty Lucy_01.
+                Pełna wielowarstwowa adresacja wszystkich komponentów Shadow SI v2.0.0 oraz floty Lucy_01.
               </p>
             </div>
 

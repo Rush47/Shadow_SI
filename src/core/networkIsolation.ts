@@ -1,10 +1,10 @@
 import type {
-  EchoSpacetimeSystemState,
+  ShadowSiSystemState,
   FleetVessel,
   InfrastructureExternalCutNode,
   NetworkIsolationMode,
   NetworkIsolationState,
-} from '../types/echoLinux';
+} from '../types/systemState';
 import {
   connectAllFleetVesselsSshMcp,
   runSshMcpSensorSweep,
@@ -33,7 +33,7 @@ function buildInfrastructureNodes(
   const baseNodes: InfrastructureExternalCutNode[] = [
     {
       id: 'infra-linux-shadow-core',
-      name: 'Rdzeń Linux Shadow v6.0.0 (Brama Główna)',
+      name: 'Rdzeń Shadow SI v2.0.0 (Brama Główna)',
       scope: 'SYSTEM',
       externalConnectionsStatus: extStatus,
       internalFleetLink: isOffline ? 'LOCAL_ONLY' : 'CONNECTED_SSH_MCP',
@@ -119,10 +119,10 @@ export function createDefaultNetworkIsolationState(
 }
 
 export function applyNetworkIsolationMode(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   targetMode: NetworkIsolationMode,
   timestampIso: string
-): EchoSpacetimeSystemState {
+): ShadowSiSystemState {
   if (targetMode === 'OFFLINE_EXTERNAL_CUT') {
     const nodes = buildInfrastructureNodes(state.fleet.vessels, 'OFFLINE_EXTERNAL_CUT', false);
     return {

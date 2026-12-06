@@ -6,8 +6,8 @@ import type {
   DeployedSystemAsset,
   FleetVessel,
   RaidMirrorState,
-  UnitySpacetimeEngineState,
-} from '../types/echoLinux';
+  UnrealSpacetimeEngineState,
+} from '../types/systemState';
 
 export type UnrealRenderMode = 'LIT' | 'NANITE' | 'WIREFRAME';
 
@@ -25,7 +25,7 @@ export interface UnrealEntitySelection {
 }
 
 interface UnrealEngineViewportProps {
-  engine: UnitySpacetimeEngineState;
+  engine: UnrealSpacetimeEngineState;
   vessels?: FleetVessel[];
   deployedAssets?: DeployedSystemAsset[];
   raidMirror?: RaidMirrorState;
@@ -76,7 +76,7 @@ function buildAllSelectableEntities(
       sector: 'Rdzeń Systemu · 25.240.0.1',
       status: isOffline ? 'OFFLINE' : 'AKTYWNY',
       ip: '25.240.0.1',
-      details: 'Jądro Linux Shadow SI v1.0.0 · 4 lokalne bazy danych + most SSH+MCP',
+      details: 'Jądro Linux Shadow SI v2.0.0 · 4 lokalne bazy danych + most SSH+MCP',
       suggestedCommand: 'sysinfo',
       suggestedChatQuestion: 'Co dokładnie dzieje się teraz w całym systemie?',
     },
@@ -394,6 +394,27 @@ export const UnrealEngineViewport: React.FC<UnrealEngineViewportProps> = ({
   const [renderMode, setRenderMode] = useState<UnrealRenderMode>('LIT');
   const [localFocusId, setLocalFocusId] = useState<string>('ALL');
   const [liveFps, setLiveFps] = useState<number>(engine.fps || 120);
+  const [unrealStream, setUnrealStream] = useState<{ connected: boolean; streamUrl: string } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/unreal/status')
+      .then((res) => res.ok ? res.json() : null)
+      .then((status: { connected?: boolean; streamUrl?: string } | null) => {
+        if (!cancelled) {
+          setUnrealStream({
+            connected: Boolean(status?.connected),
+            streamUrl: status?.streamUrl || 'http://127.0.0.1:80',
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setUnrealStream({ connected: false, streamUrl: 'http://127.0.0.1:80' });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const isOffline = engine.fps === 0 && !engine.quantumSyncActive;
 
@@ -471,6 +492,7 @@ export const UnrealEngineViewport: React.FC<UnrealEngineViewportProps> = ({
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
+    if (unrealStream?.connected) return;
 
     const isSoftwareGl = detectSoftwareWebGL();
     const width = Math.max(container.clientWidth || 640, 320);
@@ -603,7 +625,7 @@ export const UnrealEngineViewport: React.FC<UnrealEngineViewportProps> = ({
         sector: 'Rdzeń Systemu · 25.240.0.1',
         status: offlineNow ? 'OFFLINE' : 'AKTYWNY',
         ip: '25.240.0.1',
-        details: 'Jądro Linux Shadow SI v1.0.0 · 4 bazy danych + most SSH+MCP',
+        details: 'Jądro Linux Shadow SI v2.0.0 · 4 bazy danych + most SSH+MCP',
         suggestedCommand: 'sysinfo',
         suggestedChatQuestion: 'Co dokładnie dzieje się teraz w całym systemie?',
       };
@@ -1019,7 +1041,7 @@ export const UnrealEngineViewport: React.FC<UnrealEngineViewportProps> = ({
         container.removeChild(canvas);
       }
     };
-  }, []);
+  }, [unrealStream?.connected]);
 
   const handleFocusSelect = (targetId: string) => {
     setLocalFocusId(targetId);
@@ -1119,16 +1141,29 @@ export const UnrealEngineViewport: React.FC<UnrealEngineViewportProps> = ({
 
         <div className="flex items-center gap-2 text-slate-300 tabular-nums shrink-0">
           <span className={isOffline ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
-            {isOffline ? 'OFFLINE' : `UE 5.5 · ${liveFps} FPS`}
+            {isOffline
+              ? 'OFFLINE'
+              : unrealStream?.connected
+                ? 'UNREAL ENGINE · PIXEL STREAMING'
+                : `FALLBACK THREE.JS · ${liveFps} FPS`}
           </span>
         </div>
       </div>
 
-      {/* Three.js WebGL Mount Target (Empty dedicated container — React owns zero children here) */}
-      <div
-        ref={mountRef}
-        className={`w-full flex-1 ${compact ? 'min-h-[210px]' : 'min-h-[240px]'}`}
-      />
+      {unrealStream?.connected ? (
+        <iframe
+          title="Unreal Engine Pixel Streaming"
+          src={unrealStream.streamUrl}
+          className={`w-full flex-1 border-0 bg-black ${compact ? 'min-h-[210px]' : 'min-h-[240px]'}`}
+          allow="fullscreen; autoplay; clipboard-read; clipboard-write"
+          allowFullScreen
+        />
+      ) : (
+        <div
+          ref={mountRef}
+          className={`w-full flex-1 ${compact ? 'min-h-[210px]' : 'min-h-[240px]'}`}
+        />
+      )}
 
       {/* Bottom Compact Telemetry Strip */}
       <div className="relative z-10 px-3 py-2 bg-[#0e121a] border-t border-slate-800/90 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
@@ -1157,7 +1192,7 @@ export const UnrealEngineViewport: React.FC<UnrealEngineViewportProps> = ({
         ) : (
           <>
             <span className="text-slate-400 leading-snug">
-              {compact ? 'UE 5.5 3D' : 'Scena 3D UE 5.5'}: {vessels.length} jedn. · {deployedAssets.length}{' '}
+              {compact ? 'Three.js 3D' : 'Scena 3D Three.js'}: {vessels.length} jedn. · {deployedAssets.length}{' '}
               {compact
                 ? '/root'
                 : deployedAssets.length === 1

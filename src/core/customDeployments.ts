@@ -1,9 +1,9 @@
 import type {
   DeployedSystemAsset,
-  EchoSpacetimeSystemState,
+  ShadowSiSystemState,
   FleetVessel,
   TacticalSensorObject,
-} from '../types/echoLinux';
+} from '../types/systemState';
 import { redeployMeshHamachiInfrastructure, syncMeshWithIsolationMode } from './meshHamachi';
 import { applyNetworkIsolationMode } from './networkIsolation';
 import { countActiveAutonomousShips } from './sensorMesh';
@@ -126,7 +126,7 @@ export function parseDeployEntityDirective(rawCommand: string): ParsedEntityDepl
 
   const hasVllmSpec = /\bvllm\b|wbudowan\w*\s+w\s+ram|serwer\w*\s+vllm|najlepsz\w*\s+model/.test(norm);
   const vllmEmbeddedRamSpec = hasVllmSpec
-    ? 'Fizyczny Serwer vLLM · 512 GB ECC RAM (mlockall wbudowany w RAM) + 4× HBM3e NVLink (192 GB VRAM) · Lucy01-Shadow-SI-v1.0.0-Omni-405B-PL-EN @ 1480 tok/s'
+    ? 'Fizyczny Serwer vLLM · 512 GB ECC RAM (mlockall wbudowany w RAM) + 4× HBM3e NVLink (192 GB VRAM) · Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN @ 1680 tok/s'
     : null;
 
   const sshMcpLinked = /\bssh\b|\bmcp\b|hybryd|podlacz/.test(norm) || true;
@@ -193,11 +193,11 @@ export function parseDeployEntityDirective(rawCommand: string): ParsedEntityDepl
 }
 
 export function deployCustomEntityIntoState(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   rawCommand: string,
   nowIso: string
 ): {
-  nextState: EchoSpacetimeSystemState;
+  nextState: ShadowSiSystemState;
   asset: DeployedSystemAsset;
   alreadyExisted: boolean;
 } {
@@ -339,7 +339,7 @@ export function deployCustomEntityIntoState(
 
   const combinedReactorGw = nextVessels.reduce((sum, v) => sum + v.reactorGw, 0);
 
-  let nextState: EchoSpacetimeSystemState = {
+  let nextState: ShadowSiSystemState = {
     ...state,
     allDisconnected: state.allDisconnected,
     deployedAssets: prevAssets,
@@ -365,9 +365,9 @@ export function deployCustomEntityIntoState(
         objects: nextObjects,
       },
     },
-    unityEngine: {
-      ...state.unityEngine,
-      activeECSBatchCount: Math.max(33600, (state.unityEngine?.activeECSBatchCount ?? 32400) + 1200),
+    unrealEngine: {
+      ...state.unrealEngine,
+      activeECSBatchCount: Math.max(33600, (state.unrealEngine?.activeECSBatchCount ?? 32400) + 1200),
     },
   };
 
@@ -416,13 +416,13 @@ export function deployCustomEntityIntoState(
  * cleanly into fleet.vessels, sensorGrid.objects, meshHamachi.peers, and networkIsolation.nodes.
  */
 export function reconcileCustomDeployments(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   nowIso: string
 ): {
-  nextState: EchoSpacetimeSystemState;
+  nextState: ShadowSiSystemState;
   reconciledAssets: DeployedSystemAsset[];
 } {
-  let workingState: EchoSpacetimeSystemState = {
+  let workingState: ShadowSiSystemState = {
     ...state,
     deployedAssets: [...(state.deployedAssets || [])],
   };

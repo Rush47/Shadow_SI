@@ -15,12 +15,12 @@ export class AppErrorBoundary extends Component<Props, State> {
   static getDerivedStateFromError(error: Error): State {
     return {
       hasError: true,
-      message: error?.message || 'Nieoczekiwany błąd interfejsu Tosiemusiudac OS.',
+      message: error?.message || 'Nieoczekiwany błąd interfejsu Shadow SI v2.0.0.',
     };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('Tosiemusiudac OS UI error:', error, info);
+    console.error('Shadow SI v2.0.0 UI error:', error, info);
   }
 
   render() {
@@ -29,7 +29,7 @@ export class AppErrorBoundary extends Component<Props, State> {
         <div className="flex h-full w-full items-center justify-center bg-[#080a0f] p-6 text-slate-100">
           <div className="max-w-md rounded-lg border border-rose-500/30 bg-[#0f131d] p-6 space-y-3">
             <h1 className="font-display text-lg font-semibold text-white">
-              Awaria widoku Tosiemusiudac OS
+              Awaria widoku Shadow SI v2.0.0
             </h1>
             <p className="font-mono text-xs text-rose-200 break-words">{this.state.message}</p>
             <button

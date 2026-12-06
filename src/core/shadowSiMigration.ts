@@ -3,7 +3,7 @@ import type {
   ShadowSiMigrationState,
   SiDatabaseSource,
   SiProcurementModule,
-} from '../types/echoLinux';
+} from '../types/systemState';
 
 export const ALLOWED_SI_PROCUREMENT_IDS = new Set<string>([
   'proc-hbm3e-nvlink-4x',
@@ -23,7 +23,7 @@ function buildDatabases(
     ? 'OFFLINE'
     : fleetOnly
       ? 'ISOLATED_LOCAL'
-      : 'INDEXED_LIVE';
+      : 'INDEXED_CONFIGURED';
   const ragStatus: SiDatabaseSource['status'] = isOffline
     ? 'OFFLINE'
     : 'MIGRATED_RAG';
@@ -184,11 +184,11 @@ export function createDefaultShadowSiState(
   const metrics = computeDynamicMetrics(procurements);
 
   return {
-    edition: 'Linux Shadow SI v1.0.0',
-    codename: 'APEX_DATABASE_OMNI_SI',
-    migratedFromVersion: '6.0.0',
+    edition: 'Linux Shadow SI v2.0.0',
+    codename: 'SPACETIME_POINT_SINGULARITY_OMNIPRESENT',
+    migratedFromVersion: 'SI-1.0.0',
     migrationStatus: 'DEPLOYED_APEX_SI',
-    modelArchitecture: 'Lucy01-Shadow-SI-v1.0.0-Omni-405B-PL-EN (MoE 16x25B)',
+    modelArchitecture: 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN (MoE 16x25B)',
     reasoningIndexPct: metrics.reasoningIndexPct,
     ragContextTokens: metrics.ragContextTokens,
     knowledgeGraphNodes: metrics.knowledgeGraphNodes,
@@ -254,9 +254,9 @@ export function runShadowSiMigration(
 
   return {
     ...base,
-    edition: 'Linux Shadow SI v1.0.0',
-    codename: 'APEX_DATABASE_OMNI_SI',
-    migratedFromVersion: '6.0.0',
+    edition: 'Linux Shadow SI v2.0.0',
+    codename: 'SPACETIME_POINT_SINGULARITY_OMNIPRESENT',
+    migratedFromVersion: 'SI-1.0.0',
     migrationStatus: isOffline ? 'OFFLINE' : 'DEPLOYED_APEX_SI',
     reasoningIndexPct: metrics.reasoningIndexPct,
     ragContextTokens: metrics.ragContextTokens,
@@ -279,6 +279,9 @@ export function syncShadowSiIsolation(
     existing || createDefaultShadowSiState(vessels, sensorObjectsCount, nowIso, fleetOnly);
   return {
     ...base,
+    edition: 'Linux Shadow SI v2.0.0',
+    codename: 'SPACETIME_POINT_SINGULARITY_OMNIPRESENT',
+    migratedFromVersion: 'SI-1.0.0',
     migrationStatus: allDisconnected ? 'OFFLINE' : 'DEPLOYED_APEX_SI',
     lastMigratedAt: nowIso,
     databases: buildDatabases(vessels.length, sensorObjectsCount, allDisconnected, fleetOnly),

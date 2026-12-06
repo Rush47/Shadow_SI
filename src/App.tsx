@@ -1,22 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import type {
-  EchoSpacetimeSystemState,
+  ShadowSiSystemState,
   HamachiProtocolVersion,
   HybridChatTarget,
   MeshHamachiTopology,
   NetworkIsolationMode,
   SecurityAuditReport,
-} from './types/echoLinux';
+} from './types/systemState';
 import { SolarSystemMap } from './components/SolarSystemMap';
 import { MeshHamachiPanel } from './components/MeshHamachiPanel';
 import { ShadowSiPanel } from './components/ShadowSiPanel';
-import { UnrealTerminalModule } from './components/UnrealTerminalModule';
-import { UnrealChatModule } from './components/UnrealChatModule';
+import { TerminalModule } from './components/TerminalModule';
+import { ChatModule } from './components/ChatModule';
 
 type ActiveSection = 'console' | 'kernel' | 'ship' | 'mesh' | 'si' | 'chat' | 'security';
 
 export default function App() {
-  const [state, setState] = useState<EchoSpacetimeSystemState | null>(null);
+  const [state, setState] = useState<ShadowSiSystemState | null>(null);
   const [audit, setAudit] = useState<SecurityAuditReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -54,8 +54,8 @@ export default function App() {
   const fetchState = async () => {
     try {
       const res = await fetch('/api/state');
-      if (!res.ok) throw new Error('Nie udało się pobrać stanu jądra Linux Shadow v6.0.0.');
-      const data = (await res.json()) as EchoSpacetimeSystemState;
+      if (!res.ok) throw new Error('Nie udało się pobrać stanu jądra Shadow SI v2.0.0.');
+      const data = (await res.json()) as ShadowSiSystemState;
       setState(data);
       if (data.chat?.attachedEntity === 'Nikola' && chatTarget !== 'NIKOLA_AI') {
         setChatTarget('NIKOLA_AI');
@@ -169,6 +169,28 @@ export default function App() {
     }
   };
 
+  const delegateNikolaTask = async (prompt: string): Promise<boolean> => {
+    setChatError(null);
+    try {
+      const res = await fetch('/api/nikola/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setChatError(data.error || 'Nie udało się utworzyć zadania subagenta Nikola.');
+        return false;
+      }
+      setState(data.state);
+      return true;
+    } catch (err) {
+      console.error('Nikola task delegation error:', err);
+      setChatError('Błąd połączenia podczas delegowania zadania do Nikoli.');
+      return false;
+    }
+  };
+
   const handleClearChatMessages = async () => {
     try {
       const res = await fetch('/api/chat/clear', { method: 'POST' });
@@ -204,10 +226,10 @@ export default function App() {
   };
 
   const handleFleetControl = async (payload: {
-    alertLevel?: EchoSpacetimeSystemState['fleet']['alertLevel'];
-    activeFormation?: EchoSpacetimeSystemState['fleet']['activeFormation'];
+    alertLevel?: ShadowSiSystemState['fleet']['alertLevel'];
+    activeFormation?: ShadowSiSystemState['fleet']['activeFormation'];
     vesselId?: string;
-    vesselStatus?: EchoSpacetimeSystemState['fleet']['vessels'][number]['status'];
+    vesselStatus?: ShadowSiSystemState['fleet']['vessels'][number]['status'];
     fleetOrder?: string;
   }) => {
     try {
@@ -246,25 +268,32 @@ export default function App() {
     setActionBusy('sync');
     setActionNotice(null);
     try {
-      const res = await fetch('/api/system/sync', { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        setState(data.state);
-        if (data.audit) setAudit(data.audit);
-        const vesselTotal = data.state?.fleet?.vessels?.length ?? 8;
-        const deployed = data.state?.deployedAssets || [];
-        const deployedNames = deployed.map((a: { name: string }) => a.name).join(', ');
-        const raidSuffix = data.state?.raidMirror?.enabled
-          ? ` · RAID-10: ${data.state.raidMirror.primaryHostName} (${data.state.raidMirror.syncHealthPct}% SYNC)`
-          : '';
-        if (deployed.length > 0) {
-          setUePulseTargetId(deployed[deployed.length - 1].id);
-        }
-        setUePulseNonce((n) => n + 1);
-        setActionNotice(
-          `Zsynchronizowano ${data.state?.osName || 'Linux Shadow SI'}, flotę (${vesselTotal}/${vesselTotal}), Mesh (${data.state?.meshHamachi?.onlinePeers ?? 12}/${data.state?.meshHamachi?.totalPeers ?? 12})${deployed.length > 0 ? `, /root: ${deployedNames}` : ' oraz sensory SSH+MCP'}${raidSuffix}.`
-        );
+      const res = await fetch('/api/system/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (!res.ok) {
+        const payload = await res.json().catch(() => null);
+        throw new Error(payload?.error || `Synchronizacja nie powiodła się (${res.status})`);
       }
+      const data = await res.json();
+      setState(data.state);
+      if (data.audit) setAudit(data.audit);
+      const vesselTotal = data.state?.fleet?.vessels?.length ?? 8;
+      const deployed = data.state?.deployedAssets || [];
+      const deployedNames = deployed.map((a: { name: string }) => a.name).join(', ');
+      const raidSuffix = data.state?.raidMirror?.enabled
+        ? ` · RAID-10: ${data.state.raidMirror.primaryHostName} (${data.state.raidMirror.syncHealthPct}% SYNC)`
+        : '';
+      if (deployed.length > 0) {
+        setUePulseTargetId(deployed[deployed.length - 1].id);
+      }
+      setUePulseNonce((n) => n + 1);
+      setActionNotice(
+        `Zsynchronizowano ${data.state?.osName || 'Linux Shadow SI'}, flotę (${vesselTotal}/${vesselTotal}), Mesh (${data.state?.meshHamachi?.onlinePeers ?? 12}/${data.state?.meshHamachi?.totalPeers ?? 12})${deployed.length > 0 ? `, /root: ${deployedNames}` : ' oraz sensory SSH+MCP'}${raidSuffix}.`
+      );
+    } catch (error) {
+      setActionNotice(error instanceof Error ? error.message : 'Nie udało się zsynchronizować systemu.');
     } finally {
       setActionBusy(null);
     }
@@ -432,7 +461,7 @@ export default function App() {
         const data = await res.json();
         setState(data.state);
         setActionNotice(
-          `Przeprowadzono pełną migrację 4/4 baz danych i wdrożono Linux Shadow SI v1.0.0 (indeks rozumowania: ${data.state.shadowSi?.reasoningIndexPct ?? 99.4}%).`
+          `Przeprowadzono pełną migrację 4/4 baz danych i wdrożono Linux Shadow SI v2.0.0 (indeks rozumowania: ${data.state.shadowSi?.reasoningIndexPct ?? 100.0}%).`
         );
       }
     } finally {
@@ -454,7 +483,7 @@ export default function App() {
         setState(data.state);
         setActionNotice(
           data.acquiredCount > 0
-            ? `Zakupiono i wdrożono zasoby wspomagające SI v1.0.0 (${data.acquiredCount} pakietów · ${data.state.vllmEngine?.throughputTokensPerSec ?? 1120} tok/s na Lucy_01).`
+            ? `Zakupiono i wdrożono zasoby wspomagające SI v2.0.0 (${data.acquiredCount} pakietów · ${data.state.vllmEngine?.throughputTokensPerSec ?? 1680} tok/s na Lucy_01).`
             : 'Wybrane zasoby są już wdrożone w klastrze Lucy_01.'
         );
       }
@@ -539,7 +568,7 @@ export default function App() {
       <div className="min-h-screen bg-[#070a12] text-slate-100 flex flex-col items-center justify-center p-6 font-mono">
         <div className="w-10 h-10 rounded-full border-2 border-cyan-500 border-t-transparent animate-spin mb-4" />
         <div className="text-cyan-400 font-semibold tracking-wider text-sm">
-          Ładowanie jądra Linux Shadow v6.0.0 (Lucy_01 · Sensory SSH+MCP)...
+          Ładowanie jądra Shadow SI v2.0.0 (Lucy_01 · Sensory SSH+MCP)...
         </div>
       </div>
     );
@@ -584,7 +613,7 @@ export default function App() {
       <header className="bg-[#0f131d] border-b border-slate-800 sticky top-0 z-30 px-4 xl:px-5 py-3">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5">
           <span className="font-bold tracking-tight text-slate-100 font-display text-[15px] whitespace-nowrap shrink-0">
-            {state.osName || 'Linux Shadow SI v1.0.0'}
+            {state.osName || 'Linux Shadow SI v2.0.0'}
           </span>
 
           {/* Wide desktop inline nav (>= 1280px) */}
@@ -748,7 +777,7 @@ export default function App() {
         <div className="max-w-[1440px] w-full mx-auto px-4 md:px-6 pt-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#1d1015] border border-rose-500/45 rounded-lg px-4 py-2.5 text-xs text-rose-200 font-mono">
             <span>
-              TRYB PEŁNEJ IZOLACJI: Wszystkie połączenia (Double-VPN, vLLM :8000, bazy danych, flota Lucy_01, Unreal Engine 5.5 i zewnętrzne AI) są rozłączone (0 aktywnych).
+              TRYB PEŁNEJ IZOLACJI: Wszystkie połączenia (Double-VPN, vLLM :8000, bazy danych, flota Lucy_01, Wizualizacja Three.js i zewnętrzne AI) są rozłączone (0 aktywnych).
             </span>
             <button
               type="button"
@@ -782,9 +811,9 @@ export default function App() {
       <main className="flex-1 max-w-[1440px] w-full mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
         {activeSection === 'console' && (
           <>
-            {/* LEFT COLUMN: Interactive Terminal & Unreal Engine 5.5 3D Viewport */}
+            {/* LEFT COLUMN: Interactive Terminal & Wizualizacja Three.js 3D Viewport */}
             <div className="lg:col-span-8">
-              <UnrealTerminalModule
+              <TerminalModule
                 state={state}
                 isTermRunning={isTermRunning}
                 onExecuteCommand={executeTerminalCommand}
@@ -821,7 +850,7 @@ export default function App() {
                       tone: 'text-slate-200',
                     },
                     {
-                      label: 'Bazy Shadow SI v1.0.0 i pamięć HBM3e',
+                      label: 'Bazy Shadow SI v2.0.0 i pamięć HBM3e',
                       cmd: 'bazy',
                       tone: 'text-cyan-300',
                     },
@@ -1087,7 +1116,7 @@ export default function App() {
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-4">
                 <div>
                   <h1 className="text-lg font-bold text-slate-100">
-                    Architektura jądra Linux Shadow v6.0.0 i klastra vLLM RAM
+                    Architektura jądra Shadow SI v2.0.0 i klastra vLLM RAM
                   </h1>
                   <p className="text-xs text-slate-400 mt-1">
                     {state.kernelVersion} · Wydanie: {state.releaseInfo?.codename || 'SOLAR_SENSORY_MESH'} · Reaktor: {state.ship.reactorOutputGw} GW · Kadłub: {state.ship.hullIntegrityPct}%
@@ -1095,7 +1124,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Linux Shadow v6.0.0 Release Highlights */}
+              {/* Shadow SI v2.0.0 Release Highlights */}
               {state.releaseInfo && (
                 <div className="bg-[#0d1726] border border-cyan-500/30 rounded-xl p-4 space-y-2 font-mono text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1187,7 +1216,7 @@ export default function App() {
                     <span className="text-slate-400">Fallback vLLM (Failover): </span>
                     <span className={state.vllmEngine.fallbackHost ? 'text-emerald-300 font-semibold' : 'text-amber-300 font-semibold'}>
                       {state.vllmEngine.fallbackHost
-                        ? `${state.vllmEngine.fallbackHost} — ${state.vllmEngine.fallbackModelId || 'Lucy01-Shadow-SI-v1.0.0-Omni-405B-PL-EN'} (${state.vllmEngine.fallbackEndpoint}) · < ${state.vllmEngine.failoverLatencyMs ?? 0.06} ms`
+                        ? `${state.vllmEngine.fallbackHost} — ${state.vllmEngine.fallbackModelId || 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN'} (${state.vllmEngine.fallbackEndpoint}) · < ${state.vllmEngine.failoverLatencyMs ?? 0.06} ms`
                         : 'Nieaktywny — ustaw Lucy_01 jako zapasowy serwer modelu Orbital_station'}
                     </span>
                   </div>
@@ -1581,11 +1610,12 @@ export default function App() {
 
         {activeSection === 'chat' && (
           <div className="lg:col-span-12">
-            <UnrealChatModule
+            <ChatModule
               state={state}
               chatTarget={chatTarget}
               onChangeTarget={setChatTarget}
               isChatSubmitting={isChatSubmitting}
+              onDelegateTask={delegateNikolaTask}
               chatError={chatError}
               onDismissError={() => setChatError(null)}
               onSendMessage={sendChatMessage}

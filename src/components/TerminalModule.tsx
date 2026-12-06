@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import type { EchoSpacetimeSystemState } from '../types/echoLinux';
+import type { ShadowSiSystemState } from '../types/systemState';
 import {
   UnrealEngineViewport,
   type UnrealEntitySelection,
 } from './UnrealEngineViewport';
 
-interface UnrealTerminalModuleProps {
-  state: EchoSpacetimeSystemState;
+interface TerminalModuleProps {
+  state: ShadowSiSystemState;
   isTermRunning: boolean;
   onExecuteCommand: (rawCmd: string) => Promise<void>;
   lastPulseNonce: number;
@@ -14,7 +14,7 @@ interface UnrealTerminalModuleProps {
   focusTargetId: string | null;
 }
 
-export const UnrealTerminalModule: React.FC<UnrealTerminalModuleProps> = ({
+export const TerminalModule: React.FC<TerminalModuleProps> = ({
   state,
   isTermRunning,
   onExecuteCommand,
@@ -71,12 +71,12 @@ export const UnrealTerminalModule: React.FC<UnrealTerminalModuleProps> = ({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Interactive Unreal Engine 5.5 Console Window */}
+      {/* Interactive Wizualizacja Three.js Console Window */}
       <div className="bg-[#0f131d] border border-slate-800 rounded-xl flex flex-col h-[520px] overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-[#141a28] border-b border-slate-800">
           <div className="flex items-center gap-3 min-w-0">
             <span className="font-mono text-xs font-bold text-cyan-400 shrink-0">
-              UE 5.5 TERMINAL
+              Three.js TERMINAL
             </span>
             <span className="font-mono text-xs font-semibold text-slate-200 truncate">
               {state.linux.currentUser}@{state.linux.hostname}:{state.linux.workingDirectory}
@@ -115,7 +115,7 @@ export const UnrealTerminalModule: React.FC<UnrealTerminalModuleProps> = ({
           <div className="px-4 py-2 bg-[#0d1926] border-b border-cyan-500/30 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               <span className="text-emerald-400 font-bold shrink-0">
-                Cel 3D UE 5.5: {selectedEntity.name}
+                Cel 3D Three.js: {selectedEntity.name}
               </span>
               <span className="text-slate-300 truncate">{selectedEntity.sector}</span>
               {selectedEntity.ip && (
@@ -151,7 +151,7 @@ export const UnrealTerminalModule: React.FC<UnrealTerminalModuleProps> = ({
           {state.linux.terminalHistory.length === 0 ? (
             <div className="text-slate-400 leading-relaxed space-y-2">
               <p>
-                Interaktywny Terminal <span className="text-cyan-300 font-semibold">{state.osName}</span> spięty na żywo z silnikiem <span className="text-sky-300 font-semibold">Unreal Engine 5.5 (Lumen + Nanite)</span>.
+                Interaktywny Terminal <span className="text-cyan-300 font-semibold">{state.osName}</span> — wizualizacja 3D: <span className="text-sky-300 font-semibold">Three.js (stany i telemetria symulowane)</span>.
               </p>
               <p className="text-slate-500">
                 Kliknij dowolny obiekt w scenie 3D poniżej albo wpisz komendę (`sysinfo`, `flota`, `obiekty`, `mesh`, `ping &lt;cel&gt;`, `help`), pytanie opisowe lub dyrektywę `/root Stwórz ... Nazwij ją: &lt;Nazwa&gt;`.
@@ -252,19 +252,19 @@ export const UnrealTerminalModule: React.FC<UnrealTerminalModuleProps> = ({
         </form>
       </div>
 
-      {/* Live 3D Unreal Engine 5.5 Interactive Tactical Stage */}
+      {/* Live 3D Wizualizacja Three.js Interactive Tactical Stage */}
       <div className="bg-[#0e121a] border border-slate-800 rounded-xl p-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-semibold text-slate-100">
-            Silnik Graficzny Unreal Engine 5.5 · Interaktywna Scena 3D (Lumen GI &amp; Nanite)
+            Silnik Graficzny Wizualizacja Three.js · Interaktywna Scena 3D (Lumen GI &amp; Nanite)
           </span>
           <span className="font-mono text-sky-400 tabular-nums">
-            Flota: {state.fleet.vessels.length} jedn. · Wdrożenia /root: {deployedAssets.length} · {state.unityEngine.renderResolution}
+            Flota: {state.fleet.vessels.length} jedn. · Wdrożenia /root: {deployedAssets.length} · {state.unrealEngine.renderResolution}
           </span>
         </div>
         <div className="h-[320px] w-full">
           <UnrealEngineViewport
-            engine={state.unityEngine}
+            engine={state.unrealEngine}
             vessels={state.fleet.vessels}
             deployedAssets={deployedAssets}
             raidMirror={state.raidMirror}

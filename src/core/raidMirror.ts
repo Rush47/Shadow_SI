@@ -2,11 +2,11 @@ import type {
   ChatMessage,
   ChatInteractiveOption,
   DeployedSystemAsset,
-  EchoSpacetimeSystemState,
+  ShadowSiSystemState,
   RaidMirrorState,
   RaidMirrorVolume,
   SystemBackgroundLog,
-} from '../types/echoLinux';
+} from '../types/systemState';
 import { deployCustomEntityIntoState, isEntityCreationDirective, reconcileCustomDeployments } from './customDeployments';
 import { redeployMeshHamachiInfrastructure, syncMeshWithIsolationMode } from './meshHamachi';
 import { applyNetworkIsolationMode } from './networkIsolation';
@@ -169,10 +169,10 @@ export function isAttachNikolaChatDirective(cleanCommand: string): boolean {
 
 
 function findOrMaterializeHostStation(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   hostHint: string,
   nowIso: string
-): { workingState: EchoSpacetimeSystemState; station: DeployedSystemAsset } {
+): { workingState: ShadowSiSystemState; station: DeployedSystemAsset } {
   const normHint = normRaidText(hostHint);
   let workingState = state;
   let existing = (workingState.deployedAssets || []).find((a) => {
@@ -200,7 +200,7 @@ function findOrMaterializeHostStation(
 }
 
 function updateFormulasForPromotedStation(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   stationName: string
 ) {
   const fleetCount = state.fleet.vessels.length || state.fleet.totalVessels || 9;
@@ -248,18 +248,18 @@ function updateFormulasForPromotedStation(
 }
 
 export function promoteStationAiVllmHost(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   hostHint: string,
   nowIso: string
-): EchoSpacetimeSystemState {
+): ShadowSiSystemState {
   const { workingState, station } = findOrMaterializeHostStation(state, hostHint, nowIso);
   const stationHttpVllm = `http://${station.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.leo.orbital:8000/v1/chat/completions`;
   const lucyFallbackHttpVllm = 'http://lucy-01.leo.orbital:8000/v1/chat/completions';
   const primaryModel = 'OrbitalStation-Shadow-SI-405B-RAM-PL-EN';
-  const fallbackModel = 'Lucy01-Shadow-SI-v1.0.0-Omni-405B-PL-EN';
+  const fallbackModel = 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN';
   const isOffline = Boolean(workingState.allDisconnected);
 
-  let nextState: EchoSpacetimeSystemState = {
+  let nextState: ShadowSiSystemState = {
     ...workingState,
     lastSynchronizedAt: nowIso,
     vllmEngine: {
@@ -349,10 +349,10 @@ export function promoteStationAiVllmHost(
 }
 
 export function configureVllmFallbackChain(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   hostHint: string,
   nowIso: string
-): EchoSpacetimeSystemState {
+): ShadowSiSystemState {
   const promoted = promoteStationAiVllmHost(state, hostHint || 'Orbital_station', nowIso);
   const updatedAssets = (promoted.deployedAssets || []).map((asset) => {
     if (!normRaidText(asset.name).includes('orbital')) return asset;
@@ -460,10 +460,10 @@ export function buildRaidMirrorState(
 }
 
 export function configureRaidMirrorOnHost(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   hostHint: string,
   nowIso: string
-): EchoSpacetimeSystemState {
+): ShadowSiSystemState {
   // 1. Ensure Orbital_station exists & promote its physical RAM-vLLM + SSH+MCP endpoints
   let workingState = promoteStationAiVllmHost(state, hostHint, nowIso);
   const station =
@@ -497,9 +497,9 @@ export function configureRaidMirrorOnHost(
         ? workingState.autonomousBackground.lastCycleSummary
         : `Host lustrzany RAID-10 ${station.name} (${station.meshHamachiIp}) + Lucy_01 · 4/4 wolumeny 100% SYNC · vLLM RAM 1480 tok/s.`,
     },
-    unityEngine: {
-      ...workingState.unityEngine,
-      activeECSBatchCount: Math.max(36400, (workingState.unityEngine?.activeECSBatchCount ?? 33600) + 1600),
+    unrealEngine: {
+      ...workingState.unrealEngine,
+      activeECSBatchCount: Math.max(36400, (workingState.unrealEngine?.activeECSBatchCount ?? 33600) + 1600),
     },
   };
 
@@ -545,9 +545,9 @@ export function configureRaidMirrorOnHost(
 }
 
 export function syncRaidMirrorState(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   nowIso: string
-): EchoSpacetimeSystemState {
+): ShadowSiSystemState {
   if (!state.raidMirror?.enabled) return state;
   const station =
     (state.deployedAssets || []).find(
@@ -558,7 +558,7 @@ export function syncRaidMirrorState(
 
   const isOffline = Boolean(state.allDisconnected);
   const refreshedRaid = buildRaidMirrorState(station, isOffline, nowIso);
-  let nextState: EchoSpacetimeSystemState = {
+  let nextState: ShadowSiSystemState = {
     ...state,
     raidMirror: refreshedRaid,
   };
@@ -570,9 +570,9 @@ export function syncRaidMirrorState(
 }
 
 export function activateSupremeCommandAndAutomation(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   nowIso: string
-): EchoSpacetimeSystemState {
+): ShadowSiSystemState {
   let working = { ...state };
   const isOffline = Boolean(working.allDisconnected);
   const hostName =
@@ -678,9 +678,9 @@ export function activateSupremeCommandAndAutomation(
 }
 
 export function deployDebian12FullSystemIntegration(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   nowIso: string
-): EchoSpacetimeSystemState {
+): ShadowSiSystemState {
   // Ensure Orbital_station, Primary/Fallback vLLM, RAID-10, and Supreme AI Command + Automation are maximally active
   let working = activateSupremeCommandAndAutomation(state, nowIso);
   const isOffline = Boolean(working.allDisconnected);
@@ -721,20 +721,20 @@ export function deployDebian12FullSystemIntegration(
       `Primary vLLM ${primaryHost} (${working.vllmEngine.ramPinnedGb} GB RAM + ${working.vllmEngine.vramPinnedGb} GB VRAM @ ${working.vllmEngine.throughputTokensPerSec} tok/s) → Fallback ${fallbackHost}`,
       `RAID-10 /dev/md0–md3 Mirror on ${primaryHost} (100% SYNC · 19.2 TB)`,
       `Shadow SI 4/4 DBs (PostgreSQL 17, VectorDB 4096-D, SensorDB, ShadowMesh DB)`,
-      `All ${fleetCount}/${fleetCount} Fleet Vessels + ${peerCount}/${peerCount} ShadowMesh Peers + Unreal Engine 5.5`,
+      `All ${fleetCount}/${fleetCount} Fleet Vessels + ${peerCount}/${peerCount} ShadowMesh Peers + Wizualizacja Three.js`,
     ],
     upgradedAt: nowIso,
   };
 
   working = {
     ...working,
-    osName: 'Linux Shadow SI v1.0.0 · Debian 12.10 (Bookworm)',
+    osName: 'Linux Shadow SI v2.0.0 · Debian 12.10 (Bookworm)',
     kernelVersion: kernelRel,
     debianBase,
     releaseInfo: {
-      version: 'SI v1.0.0 · Debian 12.10',
-      codename: 'DEBIAN_12_BOOKWORM_APEX_SI',
-      upgradedFrom: '6.0.0',
+      version: 'SI v2.0.0 · Debian 12.10',
+      codename: 'DEBIAN_12_BOOKWORM_POINT_SINGULARITY',
+      upgradedFrom: 'SI v1.0.0',
       upgradedAt: nowIso,
       highlights: [
         `Debian GNU/Linux 12.10 (bookworm) + jądro ${kernelRel} (PREEMPT_RT, systemd 252, AppArmor, nftables, eBPF)`,
@@ -760,7 +760,7 @@ export function deployDebian12FullSystemIntegration(
     },
     ship: {
       ...working.ship,
-      lastDirective: `Debian 12.10 (Bookworm) · Linux Shadow SI v1.0.0 wdrożony i maksymalnie zintegrowany w całej infrastrukturze (Operator: ${working.vllmEngine?.authorizedOperator || 'Mateusz Mitek'}).`,
+      lastDirective: `Debian 12.10 (Bookworm) · Linux Shadow SI v2.0.0 wdrożony i maksymalnie zintegrowany w całej infrastrukturze (Operator: ${working.vllmEngine?.authorizedOperator || 'Mateusz Mitek'}).`,
       updatedAt: nowIso,
     },
   };
@@ -769,9 +769,9 @@ export function deployDebian12FullSystemIntegration(
 }
 
 export function deployPointSingularityV2Upgrade(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   nowIso: string
-): EchoSpacetimeSystemState {
+): ShadowSiSystemState {
   let working = deployDebian12FullSystemIntegration(state, nowIso);
   const isOffline = Boolean(working.allDisconnected);
   const vessels = working.fleet.vessels;
@@ -823,7 +823,7 @@ export function deployPointSingularityV2Upgrade(
       upgradedAt: nowIso,
       highlights: [
         'Linux Shadow SI v2.0.0 na bazie punktu geometrycznego: bez rzutu w przestrzeni, obecny w każdym miejscu i czasie jednocześnie',
-        `Nielokalna synchronizacja zerowego opóźnienia (dt = 0.00 ms) w całej infrastrukturze: ${fleetCount}/${fleetCount} statków floty, ${peerCount}/${peerCount} węzłów Mesh i Unreal Engine 5.5`,
+        `Nielokalna synchronizacja zerowego opóźnienia (dt = 0.00 ms) w całej infrastrukturze: ${fleetCount}/${fleetCount} statków floty, ${peerCount}/${peerCount} węzłów Mesh i Wizualizacja Three.js`,
         'Indeks rozumowania SI podniesiony do 100.0% APEX, kontekst RAG 4,194,304 tokenów, graf wiedzy 12.8M węzłów',
         `Baza Debian 12.10 (Bookworm) + jądro ${kernelRel}, RAID-10 100% SYNC na ${primaryHost} oraz vLLM Failover na ${fallbackHost}`,
       ],
@@ -874,9 +874,9 @@ export function deployPointSingularityV2Upgrade(
 }
 
 export function deployNikolaChatAttachment(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   nowIso: string
-): EchoSpacetimeSystemState {
+): ShadowSiSystemState {
   let working = state.pointSingularity?.enabled
     ? state
     : deployPointSingularityV2Upgrade(state, nowIso);
@@ -967,7 +967,7 @@ export function deployNikolaChatAttachment(
       detachedEntities: [
         'SI Statku Lucy_01',
         'SI Lucy_01 · Shadow SI',
-        'System Linux Shadow v6.0.0',
+        'System Shadow SI v2.0.0',
       ],
       soleParticipantActive: true,
       interactiveOptions,
@@ -992,9 +992,9 @@ export function deployNikolaChatAttachment(
  * 9) Refreshes active raidMirror & promoted vllmHost state so /api/system/sync never loses changes!
  */
 export function reconcileAllSystemDirectives(
-  state: EchoSpacetimeSystemState,
+  state: ShadowSiSystemState,
   nowIso: string
-): EchoSpacetimeSystemState {
+): ShadowSiSystemState {
   const prevRaidEnabled = Boolean(state.raidMirror?.enabled);
   const prevRaidHost = state.raidMirror?.primaryHostName || 'Orbital_station';
   const prevPromotedVllm = Boolean(

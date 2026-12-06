@@ -1,7 +1,7 @@
 import type {
   EmergencyRecoveryState,
   EmergencyRescueScript,
-} from '../types/echoLinux';
+} from '../types/systemState';
 import { LUCY_VLLM_MODEL_ID, LUCY_VLLM_OPERATOR } from './lucyVllmEngine';
 
 export function createDefaultEmergencyRecoveryState(): EmergencyRecoveryState {

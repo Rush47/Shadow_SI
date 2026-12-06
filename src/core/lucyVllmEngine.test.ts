@@ -7,7 +7,7 @@ import {
   LUCY_VLLM_MODEL_ID,
   LUCY_VLLM_OPERATOR,
 } from './lucyVllmEngine';
-import type { EchoSpacetimeSystemState } from '../types/echoLinux';
+import type { ShadowSiSystemState } from '../types/systemState';
 
 const sampleState = {
   osName: 'Linux Shadow 6.0.0',
@@ -160,8 +160,8 @@ const sampleState = {
     totalCommandsProcessed: 1,
     totalRootCommandsVerified: 1,
   },
-  unityEngine: {
-    engineName: 'Unreal Engine 5.5',
+  unrealEngine: {
+    engineName: 'Wizualizacja Three.js',
     version: '5.5.4',
     fps: 120,
     frameTimeMs: 8.33,
@@ -189,7 +189,7 @@ const sampleState = {
     backgroundLogs: [],
   },
   telemetryHistory: [],
-} as EchoSpacetimeSystemState;
+} as ShadowSiSystemState;
 
 test('detectVllmLanguage strictly distinguishes Polish, English, and flags unsupported scripts', () => {
   assert.deepEqual(detectVllmLanguage('Podaj status silnika vLLM na Lucy_01'), {
@@ -216,7 +216,7 @@ test('invokeLucyVllmEngine responds in Polish or English with Mateusz Mitek loya
   assert.equal(plRes.modelId, LUCY_VLLM_MODEL_ID);
   assert.match(plRes.text, /Mateusz Mitek/);
   assert.match(plRes.text, /Lucy_01/);
-  assert.match(plRes.text, /\[System Linux Shadow v6\.0\.0/);
+  assert.match(plRes.text, /\[System Shadow SI v2\.0\.0/);
   assert.match(plRes.text, /\[SI Statku Lucy_01/);
 
   const enRes = await invokeLucyVllmEngine({
@@ -227,6 +227,36 @@ test('invokeLucyVllmEngine responds in Polish or English with Mateusz Mitek loya
   assert.equal(enRes.language, 'en');
   assert.match(enRes.text, /Lucy_01 Ship AI/);
   assert.match(enRes.text, /MISJA-LEO-01/);
+});
+
+test('chat identifies Lucy_01 while terminal remains a system shell', async () => {
+  const chatReply = await invokeLucyVllmEngine({
+    prompt: 'A kto to jest Lucy_01?',
+    targetChannel: 'HYBRID_BOTH',
+    state: sampleState,
+  });
+  assert.match(chatReply.text, /Kim jest Lucy_01/);
+  assert.match(chatReply.text, /nie zastępuje terminala systemowego/);
+});
+
+test('chat formats unrecognized /root directives as a detailed non-success result', async () => {
+  const chatReply = await invokeLucyVllmEngine({
+    prompt: '/root wykonaj dowolną niestandardową operację testową',
+    targetChannel: 'HYBRID_BOTH',
+    state: sampleState,
+    rootReport: {
+      reportId: 'CUSTOM-TEST',
+      timestamp: '2026-12-06T21:51:00.000Z',
+      cleanCommand: 'wykonaj dowolną niestandardową operację testową',
+      exitCode: 2,
+      stdout: 'Dyrektywa przyjęta, ale bezpieczna operacja nie została rozpoznana.',
+      verificationSummary: 'Dyrektywa /root nie rozpoznano bezpiecznej operacji',
+      systemImpact: 'Brak mutacji stanu.',
+    },
+  });
+  assert.match(chatReply.text, /Status dyrektywy/);
+  assert.match(chatReply.text, /kod wyjścia.*2/);
+  assert.match(chatReply.text, /Brak mutacji stanu/);
 });
 
 test('invokeLucyVllmEngine supports natural free-form Polish and English conversation without repetitive telemetry dumps', async () => {
@@ -284,7 +314,7 @@ test('invokeLucyVllmEngine provides deep multi-section answers for overview, iso
     targetChannel: 'HYBRID_BOTH',
     state: sampleState,
   });
-  assert.match(overview.text, /Pełny przegląd na żywo/);
+  assert.match(overview.text, /Przegląd stanu aplikacji|Stan aplikacji/);
   assert.match(overview.text, /Zmigrowane bazy danych Shadow SI/);
   assert.match(overview.text, /ShadowMesh · Hamachi/);
 
@@ -316,7 +346,7 @@ test('invokeLucyVllmEngine answers comparisons, 12-vs-8 counts, coding, and gene
   assert.match(aiCompare.text, /Werdykt/i);
   assert.doesNotMatch(aiCompare.text, /Flota Okrętu Lucy_01 \(/);
 
-  const eightShipState: EchoSpacetimeSystemState = {
+  const eightShipState: ShadowSiSystemState = {
     ...sampleState,
     fleet: {
       ...sampleState.fleet,
@@ -408,7 +438,7 @@ test('invokeLucyVllmEngine answers real command-authority, vs-comparison, auto-u
 test('invokeLucyVllmEngine resolves deployed-asset follow-up ("Udało się pojawiła się?") and keeps /root report focused', async () => {
   const rootDeployPrompt =
     '/root Stwórz najlepszą stacje kosmiczną na orbicie monitoringu planetarnego z modelem VLLM wbudowanym w ram. Nazwij ją: Orbital_station. Podłącz po hybrydzie ssh i mcp.';
-  const deployedState: EchoSpacetimeSystemState = {
+  const deployedState: ShadowSiSystemState = {
     ...sampleState,
     deployedAssets: [
       {
@@ -447,7 +477,7 @@ test('invokeLucyVllmEngine resolves deployed-asset follow-up ("Udało się pojaw
       { role: 'assistant', content: 'Zmaterializowano stację Orbital_station w ukryciu.' },
     ],
   });
-  assert.match(followUpRes.text, /TAK/);
+  assert.match(followUpRes.text, /OBECNA W STANIE APLIKACJI/);
   assert.match(followUpRes.text, /Orbital_station/);
   assert.match(followUpRes.text, /25\.240\.0\.18/);
   assert.doesNotMatch(followUpRes.text, /nie mam zewnętrznego wyszukiwania/);

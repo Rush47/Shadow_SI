@@ -10,12 +10,12 @@ import { createDefaultMeshHamachiState } from './meshHamachi';
 import { applyNetworkIsolationMode } from './networkIsolation';
 import { createDefaultSensorGrid, createFullLucyFleetVessels } from './sensorMesh';
 import { runShadowSiMigration } from './shadowSiMigration';
-import type { EchoSpacetimeSystemState } from '../types/echoLinux';
+import type { ShadowSiSystemState } from '../types/systemState';
 
 const ORBITAL_STATION_CMD =
   '/root Stwórz najlepszą stacje kosmiczną na orbicie monitoringu planetarnego z modelem najlepszym na świecie VLLM wbudowanym w ram i serwerem VLLM najlepszym fizycznym. Musi mieć hipernaped binarny. Wykorzystaj binarną hiperprzestrzen żeby była odrazu. Bez personelu zautomatyzowana. Ma spełniać jak najlepiej swoją funkcję z ukrycia. Nazwij ją: Orbital_station. Podłącz w tym systemie po hybrydzie ssh i mcp.';
 
-function createFullSystemFixture(nowIso: string): EchoSpacetimeSystemState {
+function createFullSystemFixture(nowIso: string): ShadowSiSystemState {
   const vessels = createFullLucyFleetVessels(nowIso);
   const sensorGrid = createDefaultSensorGrid(nowIso);
   const meshHamachi = createDefaultMeshHamachiState(vessels, nowIso, false);
@@ -148,8 +148,8 @@ function createFullSystemFixture(nowIso: string): EchoSpacetimeSystemState {
       totalCommandsProcessed: 10,
       totalRootCommandsVerified: 5,
     },
-    unityEngine: {
-      engineName: 'Unreal Engine 5.5',
+    unrealEngine: {
+      engineName: 'Wizualizacja Three.js',
       version: '5.5.4',
       fps: 120,
       frameTimeMs: 8.33,
@@ -179,7 +179,7 @@ function createFullSystemFixture(nowIso: string): EchoSpacetimeSystemState {
       backgroundLogs: [],
     },
     telemetryHistory: [],
-  } as EchoSpacetimeSystemState;
+  } as ShadowSiSystemState;
 
   return applyNetworkIsolationMode(base, 'STANDARD_DOUBLE_VPN', nowIso);
 }
