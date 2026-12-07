@@ -27,6 +27,7 @@ import {
   applyDisconnectAllState,
   buildTerminalExecutionReport,
   classifyTerminalCommand,
+  makeReportId,
 } from './src/core/terminalCommands';
 import {
   invokeLucyVllmEngine,
@@ -84,16 +85,39 @@ import {
   configureVllmFallbackChain,
   deployDebian12FullSystemIntegration,
   deployNikolaChatAttachment,
+  deployNikolaSubagentProjectConnection,
   deployPointSingularityV2Upgrade,
+  deployShadowSiV3Upgrade,
   promoteStationAiVllmHost,
   reconcileAllSystemDirectives,
 } from './src/core/raidMirror';
+import {
+  listProjectFilesTool,
+  readProjectFileTool,
+  runNikolaProjectSubagent,
+  searchProjectCodeTool,
+  type NikolaProjectToolContext,
+} from './src/core/nikolaProjectAgent';
+import { invokeNikolaTerminalCommand } from './src/core/nikolaAiBridge';
+import {
+  addVaultItemToState,
+  ALLOWED_IMAGE_MIME_TYPES,
+  createDefaultOperatorVaultState,
+  getVaultCategoryCounts,
+  normalizeVaultTags,
+  parseImportedTextFile,
+  removeVaultItemFromState,
+  sanitizeVaultCategory,
+  updateVaultItemInState,
+  validateBase64ImagePayload,
+} from './src/core/operatorVault';
 
 dotenv.config();
 
 const PORT = 3000;
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STATE_FILE = path.resolve(DATA_DIR, 'shadow-si-state.json');
+const VAULT_MEDIA_DIR = path.resolve(DATA_DIR, 'vault-media');
 const LEGACY_STATE_FILE = path.resolve(DATA_DIR, 'echo_spacetime_linux_5_state.json');
 const ALLOWED_ISOLATION_MODES = new Set<NetworkIsolationMode>([
   'STANDARD_DOUBLE_VPN',
@@ -127,6 +151,13 @@ const REGISTERED_API_ROUTES = [
   'POST /api/chat/clear',
   'GET /api/nikola/tasks',
   'POST /api/nikola/tasks',
+  'GET /api/vault',
+  'POST /api/vault/items',
+  'PATCH /api/vault/items/:id',
+  'DELETE /api/vault/items/:id',
+  'POST /api/vault/import',
+  'POST /api/vault/photo',
+  'GET /api/vault/media/:filename',
   'POST /v1/chat/completions',
 ];
 
@@ -242,7 +273,7 @@ function buildInteractiveOptions(): ChatInteractiveOption[] {
     {
       id: uid('opt'),
       label: 'Bazy Shadow SI & Mesh',
-      commandPrompt: 'Wyjaśnij szczegółowo bazy danych Shadow SI v1.0.0 i pamięć HBM3e',
+      commandPrompt: 'Wyjaśnij szczegółowo bazy danych Shadow SI v3.0.0 i pamięć HBM3e',
       actionType: 'DIAGNOSTIC',
     },
     {
@@ -268,15 +299,16 @@ function createDefaultSystemState(): ShadowSiSystemState {
   const siMetrics = getSiComputeMetrics(defaultShadowSi);
 
   return {
-    osName: 'Linux Shadow SI v2.0.0 · Debian 12.10 (Bookworm)',
-    version: 'SI-2.0.0',
-    kernelVersion: '6.12.12-deb12-bookworm-shadow-si-v2-rt',
+    osName: 'Linux Shadow SI v3.0.0 · Debian 12.10 (Bookworm)',
+    version: 'SI-3.0.0',
+    kernelVersion: '6.12.12-deb12-bookworm-shadow-si-v3-rt',
+    operatorVault: createDefaultOperatorVaultState(now),
     debianBase: {
       enabled: true,
       distroName: 'Debian GNU/Linux 12.10 (bookworm)',
       baseCodename: 'bookworm',
       debianVersion: '12.10 LTS (Hardened · Bookworm Backports Kernel)',
-      kernelRelease: '6.12.12-deb12-bookworm-shadow-si-rt',
+      kernelRelease: '6.12.12-deb12-bookworm-shadow-si-v3-rt',
       architecture: 'x86_64 + ARM64-Neoverse Hybrid Fleet',
       initSystem: 'systemd 252.38-deb12 (Hardened Root Orchestrator + cgroups v2)',
       macSecurity: 'AppArmor 3.0 Enforcing + nftables Fleet-Only + seccomp-bpf + eBPF LSM',
@@ -287,23 +319,23 @@ function createDefaultSystemState(): ShadowSiSystemState {
       integratedMeshPeersCount: 12,
       integratedSubsystems: [
         'Debian 12.10 Bookworm Core (systemd 252 + libc6 + APT Pinned Local Mirror)',
-        'Kernel 6.12.12-deb12-bookworm-shadow-si-rt (PREEMPT_RT + eBPF + WireGuard + NVMe RDMA)',
+        'Kernel 6.12.12-deb12-bookworm-shadow-si-v3-rt (PREEMPT_RT + eBPF + WireGuard + NVMe RDMA)',
         'Primary vLLM Orbital_station → Fallback Lucy_01',
         'RAID-10 /dev/md0–md3 Mirror (100% SYNC)',
-        'Shadow SI 4/4 DBs (PostgreSQL 17, VectorDB 4096-D, SensorDB, ShadowMesh DB)',
+        'Shadow SI 5/5 DBs (PostgreSQL 17, VectorDB 4096-D, SensorDB, ShadowMesh DB, OperatorVault DB v3)',
         'All 8/8 Fleet Vessels + 12/12 ShadowMesh Peers + Wizualizacja Three.js',
       ],
       upgradedAt: now,
     },
     releaseInfo: {
-      version: 'SI v2.0.0',
-      codename: 'SPACETIME_POINT_SINGULARITY_OMNIPRESENT',
-      upgradedFrom: 'SI v1.0.0',
+      version: 'SI v3.0.0 · Debian 12.10',
+      codename: 'OMNIPOINT_NEXUS_OMNIPRESENT_v4',
+      upgradedFrom: 'SI v3.0.0',
       upgradedAt: now,
       highlights: [
-        'Linux Shadow SI v2.0.0 (SPACETIME_POINT_SINGULARITY_OMNIPRESENT): punkt geometryczny 0D i nielokalna synchronizacja w całej infrastrukturze',
-        'Nabyte zasoby wspomagające na Lucy_01: 4× HBM3e NVLink + Korpus Wiedzy PL/EN (2M tokenów kontekstu · 1120 tok/s)',
-        'ShadowMesh · Hamachi Omni-Mesh (1.x, 2.x, 3.x IPv6 + ShadowMesh v6) spina wszystkie 12 węzłów systemu i floty Lucy_01',
+        'Linux Shadow SI v3.0.0 (OMNIPOINT_NEXUS_OMNIPRESENT_v4): zintegrowany lokalny Skarbiec Operatora (projekty, pomysły, własne systemy OS, notatki, import Google Takeout i galeria zdjęć)',
+        'Nabyte zasoby wspomagające na Lucy_01: 4× HBM3e NVLink + Korpus Wiedzy PL/EN (8M tokenów kontekstu RAG · 1920 tok/s)',
+        'ShadowMesh · Hamachi Omni-Mesh (1.x, 2.x, 3.x IPv6 + ShadowMesh v6) spina wszystkie węzły systemu i floty Lucy_01',
         'Pełna izolacja perymetrowa (Tryb Offline / Tylko Flota), 8/8 okrętów SSH+MCP, 10 obiektów sensorowych i 4 skrypty ratunkowe',
       ],
     },
@@ -327,7 +359,7 @@ function createDefaultSystemState(): ShadowSiSystemState {
       cyclesCompleted: 1,
       lastCycleAt: now,
       lastCycleSummary:
-        `Cykl autonomiczny #1: Shadow SI v2.0.0 wdrożony na wszystkich ${fleetVessels.length}/${fleetVessels.length} podłączonych statkach (SSH+MCP 0.12 ms) · 10 obiektów sensorowych.`,
+        `Cykl autonomiczny #1: Shadow SI v3.0.0 wdrożony na wszystkich ${fleetVessels.length}/${fleetVessels.length} podłączonych statkach (SSH+MCP 0.12 ms) · 10 obiektów sensorowych.`,
       echo2809Detached: true,
       deployedShipsCount: fleetVessels.length,
       totalShipsCount: fleetVessels.length,
@@ -342,7 +374,7 @@ function createDefaultSystemState(): ShadowSiSystemState {
     },
     doubleVpn: createDefaultDoubleVpnState(),
     ship: {
-      shipName: 'Okręt Flagowy Lucy_01 · Shadow SI v2.0.0',
+      shipName: 'Okręt Flagowy Lucy_01 · Shadow SI v3.0.0',
       hullIntegrityPct: 100.0,
       shieldCoherencePct: 100.0,
       spacetimeSyncLatencyMs: 0.0,
@@ -386,7 +418,7 @@ function createDefaultSystemState(): ShadowSiSystemState {
         },
       ],
       lastDirective:
-        'Wdrożono Shadow SI v2.0.0: pełna flota Lucy_01 (8/8), sensory taktyczne SSH+MCP (10 obiektów) oraz procedury ratunkowe Break-Glass.',
+        'Wdrożono Shadow SI v3.0.0: pełna flota Lucy_01 (8/8), sensory taktyczne SSH+MCP (10 obiektów) oraz procedury ratunkowe Break-Glass.',
       updatedAt: now,
     },
     fleet: {
@@ -455,7 +487,7 @@ function createDefaultSystemState(): ShadowSiSystemState {
       soleAiLock: true,
       status: 'AKTYWNY_JEDYNY_SILNIK_VLLM_LUCY_01',
       activeThread: 'duplex-spacetime-mesh-6.0',
-      lastAutonomousAction: 'Wdrożono Shadow SI v2.0.0 z magistralą sensorów SSH+MCP i procedurami ratunkowymi Lucy_01',
+      lastAutonomousAction: 'Wdrożono Shadow SI v3.0.0 z magistralą sensorów SSH+MCP i procedurami ratunkowymi Lucy_01',
     },
     vllmEngine: {
       modelId: LUCY_VLLM_MODEL_ID,
@@ -490,17 +522,17 @@ function createDefaultSystemState(): ShadowSiSystemState {
     linux: {
       hostname: 'linux-shadow',
       currentUser: 'Root',
-      workingDirectory: '/home/Root/linux-shadow-v2.0.0',
+      workingDirectory: '/home/Root/linux-shadow-v3.0.0',
       terminalHistory: [
         {
           id: uid('term'),
-          command: 'shadow-sys --upgrade v6.0.0 --fleet all-8 --sensors ssh+mcp --failsafe lucy-01 --autonomous',
+          command: 'shadow-sys --upgrade v3.0.0 --fleet all-8 --sensors ssh+mcp --vault local --autonomous',
           output:
-            '[ OK ] Zaktualizowano i wdrożono Shadow SI v2.0.0 (8.0.0-linux-shadow-v6-lucy01-rt · SOLAR_SENSORY_MESH).\n' +
+            '[ OK ] Zaktualizowano i wdrożono Shadow SI v3.0.0 (6.12.12-deb12-bookworm-shadow-si-v3-rt · OMNIPOINT_NEXUS_OMNIPRESENT_v4).\n' +
             '[ OK ] Węzły echo-2809 oraz omega-relay-07 pozostają całkowicie usunięte i odcięte.\n' +
             '[ OK ] Podłączono całą flotę Lucy_01 (8/8 jednostek · 8 250 GW) oraz 10 obiektów w zasięgu sensorów przez hybrydę SSH + MCP.\n' +
             `[ OK ] Konfiguracja lokalnego silnika vLLM na Lucy_01: ${LUCY_VLLM_MODEL_ID} (${siMetrics.ramGb} GB RAM · ${siMetrics.vllmThroughputTokSec} tok/s · wartość konfiguracyjna/symulowana · PL/EN · Operator: ${LUCY_VLLM_OPERATOR}).\n` +
-            '[ OK ] Uzbrojono 4 podpisane procedury i skrypty ratunkowe Break-Glass dla awaryjnego przejęcia infrastruktury Lucy_01.',
+            '[ OK ] Aktywowano lokalny Skarbiec Operatora v3.0.0 (projekty, pomysły, systemy OS, notatki, Google Takeout i galeria zdjęć).',
           timestamp: now,
           isRootCommand: true,
         },
@@ -508,13 +540,13 @@ function createDefaultSystemState(): ShadowSiSystemState {
     },
     chat: {
       duplexChannelId: 'duplex-ssh-mcp-lucy-01-v6',
-      channelName: 'Nikola · Shadow SI v2.0.0',
-      activeRelayNode: 'Shadow SI v2.0.0',
+      channelName: 'Nikola · Shadow SI v3.0.0',
+      activeRelayNode: 'Shadow SI v3.0.0',
       pingMs: 0.12,
       encryptionMode: 'OpenSSH Ed25519 + MCP/2.0 TLS 1.3 + AES-256-GCM',
       messages: [],
       attachedEntity: 'Nikola',
-      attachedVersion: 'Shadow SI v2.0.0',
+      attachedVersion: 'Shadow SI v3.0.0',
       detachedEntities: ['Lucy_01'],
       soleParticipantActive: true,
       interactiveOptions: buildInteractiveOptions(),
@@ -523,7 +555,7 @@ function createDefaultSystemState(): ShadowSiSystemState {
           id: uid('log'),
           timestamp: now,
           source: 'shadow-v6-release',
-          message: 'Wdrożono wersję Shadow SI v2.0.0 (SOLAR_SENSORY_MESH): 8/8 okrętów floty Lucy_01, 10 obiektów sensorowych SSH+MCP i 4 skrypty ratunkowe.',
+          message: 'Wdrożono wersję Shadow SI v3.0.0 (SOLAR_SENSORY_MESH): 8/8 okrętów floty Lucy_01, 10 obiektów sensorowych SSH+MCP i 4 skrypty ratunkowe.',
           level: 'SUCCESS',
         },
         {
@@ -722,6 +754,14 @@ function loadState(): ShadowSiSystemState {
         version: defaults.version,
         kernelVersion: defaults.kernelVersion,
         releaseInfo: defaults.releaseInfo,
+        operatorVault: parsed.operatorVault?.items
+          ? {
+              ...defaults.operatorVault!,
+              ...parsed.operatorVault,
+              version: '3.0.0',
+              cloudSyncEnabled: false,
+            }
+          : defaults.operatorVault,
         deployedAssets: Array.isArray(parsed.deployedAssets) ? parsed.deployedAssets : [],
         raidMirror: parsed.raidMirror,
         emergencyRecovery: mergedEmergency,
@@ -756,23 +796,21 @@ function loadState(): ShadowSiSystemState {
                 ...m,
                 role: m.role === ('omega' as string) ? 'assistant' : m.role,
                 author: m.role === 'assistant' || m.role === ('omega' as string)
-                  ? 'Nikola · Shadow SI v2.0.0'
+                  ? 'Nikola · Shadow SI v3.0.0'
                   : m.author,
               }))
             : defaults.chat.messages,
           backgroundLogs: Array.isArray(parsed.chat?.backgroundLogs)
             ? parsed.chat.backgroundLogs
             : defaults.chat.backgroundLogs,
-          channelName: 'Nikola · Shadow SI v2.0.0',
-          activeRelayNode: parsed.allDisconnected
-                ? 'Nikola · Shadow SI v2.0.0'
-                : 'Nikola · Shadow SI v2.0.0',
+          channelName: 'Nikola · Shadow SI v3.0.0',
+          activeRelayNode: 'Nikola · Shadow SI v3.0.0',
           interactiveOptions:
             Array.isArray(parsed.chat?.interactiveOptions) && parsed.chat.interactiveOptions.length > 0
               ? parsed.chat.interactiveOptions
               : defaults.chat.interactiveOptions,
           attachedEntity: 'Nikola',
-          attachedVersion: 'Shadow SI v2.0.0',
+          attachedVersion: 'Shadow SI v3.0.0',
           detachedEntities: ['Lucy_01'],
           soleParticipantActive: true,
         },
@@ -811,99 +849,124 @@ async function startServer() {
     res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
     next();
   });
-  app.use(express.json({ limit: '64kb' }));
+  const defaultJsonParser = express.json({ limit: '64kb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/vault/photo' || req.path === '/api/vault/import') {
+      next();
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
 
   let state = loadState();
 
   const runNikolaTask = async (task: NikolaAgentTask) => {
-    let outcome: Parameters<typeof finishNikolaTask>[2];
+    let outcome: NonNullable<Parameters<typeof finishNikolaTask>[2]> | undefined = undefined;
     const runnerAddress = process.env.NIKOLA_AGENT_API_URL?.trim();
-    try {
-      if (!runnerAddress) {
-        throw new Error('Nie skonfigurowano runtime sesji Nikoli.');
-      }
-      const runnerUrl = new URL(runnerAddress);
-      if (!['http:', 'https:'].includes(runnerUrl.protocol) || runnerUrl.username || runnerUrl.password) {
-        throw new Error('Nieprawidłowy adres runtime sesji Nikoli.');
-      }
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 4 * 60 * 1000);
-      let response: Response;
+
+    // 1. Sprawdź opcjonalny zewnętrzny runner subagenta, jeśli został skonfigurowany
+    if (runnerAddress) {
       try {
-        response = await fetch(runnerUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            taskId: task.id,
-            agentName: 'Nikola',
-            prompt: task.prompt,
-            workspace: process.cwd(),
-          }),
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(timeout);
+        const runnerUrl = new URL(runnerAddress);
+        if (['http:', 'https:'].includes(runnerUrl.protocol) && !runnerUrl.username && !runnerUrl.password) {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 4 * 60 * 1000);
+          try {
+            const response = await fetch(runnerUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                taskId: task.id,
+                agentName: 'Nikola',
+                prompt: task.prompt,
+                workspace: process.cwd(),
+              }),
+              signal: controller.signal,
+            });
+            if (response.ok) {
+              const responseBody = (await response.json()) as {
+                status?: unknown;
+                result?: unknown;
+                error?: unknown;
+                sessionId?: unknown;
+              };
+              const result =
+                typeof responseBody.result === 'string'
+                  ? sanitizeBoundedString(responseBody.result, 6000)
+                  : '';
+              const rawSessionId =
+                typeof responseBody.sessionId === 'string'
+                  ? sanitizeBoundedString(responseBody.sessionId, 120)
+                  : undefined;
+              const sessionId = rawSessionId || undefined;
+              if (responseBody.status === 'SUCCEEDED' && result) {
+                outcome = {
+                  status: 'SUCCEEDED',
+                  completedAt: new Date().toISOString(),
+                  sessionId,
+                  result,
+                  executionMode: 'EXTERNAL_RUNNER',
+                };
+              }
+            }
+          } finally {
+            clearTimeout(timeout);
+          }
+        }
+      } catch (err) {
+        console.warn('[server] Zewnętrzny runner Nikoli niedostępny, przełączanie na most AI Studio:', err);
       }
-      if (!response.ok) {
-        throw new Error(`Runtime sesji zwrócił HTTP ${response.status}.`);
-      }
-      const responseBody = (await response.json()) as {
-        status?: unknown;
-        result?: unknown;
-        error?: unknown;
-        sessionId?: unknown;
-      };
-      const result =
-        typeof responseBody.result === 'string'
-          ? sanitizeBoundedString(responseBody.result, 6000)
-          : '';
-      const sessionId =
-        typeof responseBody.sessionId === 'string'
-          ? sanitizeBoundedString(responseBody.sessionId, 120)
-          : undefined;
-      if (responseBody.status === 'SUCCEEDED' && result) {
-        outcome = {
-          status: 'SUCCEEDED',
-          completedAt: new Date().toISOString(),
-          sessionId: sessionId || undefined,
-          result,
-        };
-      } else {
-        outcome = {
-          status: 'BLOCKED',
-          completedAt: new Date().toISOString(),
-          sessionId: sessionId || undefined,
-          error:
-            typeof responseBody.error === 'string'
-              ? sanitizeBoundedString(responseBody.error, 500) || 'Sesja subagenta nie zakończyła się powodzeniem.'
-              : 'Sesja subagenta nie zakończyła się powodzeniem.',
-        };
-      }
-    } catch (error) {
+    }
+
+    // 2. Wbudowany most wykonawczy subagenta Nikola z prawdziwymi narzędziami plików projektu w AI Studio
+    if (!outcome) {
+      const subagentOutcome = await runNikolaProjectSubagent({
+        workspaceRoot: process.cwd(),
+        prompt: task.prompt,
+        operatorName: state.vllmEngine.authorizedOperator || 'Mateusz Mitek',
+      });
       outcome = {
-        status: 'BLOCKED',
+        status: subagentOutcome.status,
         completedAt: new Date().toISOString(),
-        error: error instanceof Error ? error.message : 'Nie udało się uruchomić sesji subagenta.',
+        sessionId: subagentOutcome.sessionId,
+        result: subagentOutcome.result,
+        error: subagentOutcome.error,
+        executionMode: 'AI_STUDIO_PROJECT_BRIDGE',
+        filesInspected: subagentOutcome.filesInspected,
+        filesModified: subagentOutcome.filesModified,
       };
     }
 
+    if (!outcome) return;
     const nextAgentState = finishNikolaTask(state.nikolaAgent, task.id, outcome);
     if (!nextAgentState) return;
     state.nikolaAgent = nextAgentState;
     const isSuccess = outcome.status === 'SUCCEEDED';
     const now = outcome.completedAt;
+    const modifiedSummary =
+      outcome.filesModified && outcome.filesModified.length > 0
+        ? `\n\n**Zmodyfikowane pliki (${outcome.filesModified.length}):** \`${outcome.filesModified.join('`, `')}\``
+        : '';
+    const inspectedSummary =
+      outcome.filesInspected && outcome.filesInspected.length > 0
+        ? `\n**Sprawdzone pliki (${outcome.filesInspected.length}):** \`${outcome.filesInspected.slice(0, 8).join('`, `')}\``
+        : '';
     const completionMessage = isSuccess
-      ? `**Zadanie zakończone.**\n\n${outcome.result}`
+      ? `**Zadanie zakończone.**\n\n${outcome.result}${modifiedSummary}${inspectedSummary}`
       : `**Zadanie zablokowane.**\n\n${outcome.error}`;
     state.chat.messages = [
       ...state.chat.messages.slice(-79),
       {
         id: uid('msg-nikola-task-result'),
         role: 'assistant',
-        author: 'Nikola · Shadow SI v2.0.0',
+        author: 'Nikola · Shadow SI v3.0.0',
         text: completionMessage,
         timestamp: now,
-        backgroundAction: isSuccess ? 'Sukces · sesja subagenta zakończona' : 'Blokada · sesja subagenta',
+        backgroundAction: isSuccess
+          ? outcome.filesModified && outcome.filesModified.length > 0
+            ? `Sukces · zmodyfikowano ${outcome.filesModified.length} plik(i) projektu`
+            : 'Sukces · sesja subagenta zakończona'
+          : 'Blokada · sesja subagenta',
         targetChannel: 'NIKOLA_AI',
       },
     ];
@@ -977,10 +1040,12 @@ async function startServer() {
     const prevShadowSi = state.shadowSi;
     const prevDeployedAssets = state.deployedAssets || [];
     const prevRaidMirror = state.raidMirror;
+    const prevVault = state.operatorVault;
     const defaults = createDefaultSystemState();
 
     state = {
       ...defaults,
+      operatorVault: prevVault || defaults.operatorVault,
       deployedAssets: prevDeployedAssets,
       raidMirror: prevRaidMirror,
       lastFactoryResetAt: state.lastFactoryResetAt,
@@ -1062,16 +1127,279 @@ async function startServer() {
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
-      product: 'Shadow SI v2.0.0',
+      product: 'Shadow SI v3.0.0',
       timestamp: new Date().toISOString(),
     });
+  });
+
+  // --- OPERATOR KNOWLEDGE VAULT v3.0.0 (100% LOCAL · ZERO CLOUD OAUTH) ---
+  app.get('/api/vault', (_req, res) => {
+    const now = new Date().toISOString();
+    const vault = state.operatorVault || createDefaultOperatorVaultState(now);
+    res.json({
+      vault,
+      counts: getVaultCategoryCounts(vault),
+    });
+  });
+
+  app.post('/api/vault/items', (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const category = sanitizeVaultCategory(body.category);
+    const title = sanitizeBoundedString(body.title, 140);
+    const content = sanitizeBoundedString(body.content, 16000);
+    if (!category || category === 'PHOTO') {
+      res.status(400).json({ error: 'Wybierz poprawną kategorię (PROJECT, IDEA, OS_SYSTEM lub NOTE).' });
+      return;
+    }
+    if (!title || !content) {
+      res.status(400).json({ error: 'Tytuł oraz treść wpisu są wymagane.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const rawOsMeta = (body.osMeta && typeof body.osMeta === 'object' ? body.osMeta : {}) as Record<string, unknown>;
+    const osMeta =
+      category === 'OS_SYSTEM'
+        ? {
+            baseDistro: sanitizeBoundedString(rawOsMeta.baseDistro, 80) || undefined,
+            kernelOrArch: sanitizeBoundedString(rawOsMeta.kernelOrArch, 80) || undefined,
+            versionLabel: sanitizeBoundedString(rawOsMeta.versionLabel, 40) || undefined,
+          }
+        : undefined;
+
+    const item = {
+      id: uid('vault'),
+      category,
+      title,
+      content,
+      tags: normalizeVaultTags(body.tags),
+      sourceLabel: sanitizeBoundedString(body.sourceLabel, 100) || 'Wpis operatora (Skarbiec v3.0.0)',
+      ...(osMeta ? { osMeta } : {}),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    state.operatorVault = addVaultItemToState(state.operatorVault, item, now);
+    state.chat.backgroundLogs = [
+      {
+        id: uid('log-vault'),
+        timestamp: now,
+        source: 'operator-vault-v3',
+        message: `Dodano do Skarbca v3.0.0 [${category}]: ${title}.`,
+        level: 'SUCCESS' as const,
+      },
+      ...state.chat.backgroundLogs,
+    ].slice(0, 40);
+    saveState(state);
+    res.status(201).json({ item, state });
+  });
+
+  app.patch('/api/vault/items/:id', (req, res) => {
+    const id = sanitizeBoundedString(req.params.id, 80);
+    if (!id) {
+      res.status(400).json({ error: 'Nieprawidłowy identyfikator wpisu.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const patch: Record<string, unknown> = {};
+    if (body.title !== undefined) {
+      const t = sanitizeBoundedString(body.title, 140);
+      if (!t) {
+        res.status(400).json({ error: 'Tytuł nie może być pusty.' });
+        return;
+      }
+      patch.title = t;
+    }
+    if (body.content !== undefined) {
+      const c = sanitizeBoundedString(body.content, 16000);
+      if (!c) {
+        res.status(400).json({ error: 'Treść nie może być pusta.' });
+        return;
+      }
+      patch.content = c;
+    }
+    if (body.category !== undefined) {
+      const cat = sanitizeVaultCategory(body.category);
+      if (!cat) {
+        res.status(400).json({ error: 'Nieprawidłowa kategoria.' });
+        return;
+      }
+      patch.category = cat;
+    }
+    if (body.tags !== undefined) {
+      patch.tags = normalizeVaultTags(body.tags);
+    }
+    const now = new Date().toISOString();
+    const result = updateVaultItemInState(state.operatorVault, id, patch, now);
+    if (!result.updated) {
+      res.status(404).json({ error: 'Nie znaleziono wpisu w Skarbcu.' });
+      return;
+    }
+    state.operatorVault = result.nextVault;
+    saveState(state);
+    res.json({ item: result.updated, state });
+  });
+
+  app.delete('/api/vault/items/:id', (req, res) => {
+    const id = sanitizeBoundedString(req.params.id, 80);
+    if (!id) {
+      res.status(400).json({ error: 'Nieprawidłowy identyfikator wpisu.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const { nextVault, removed } = removeVaultItemFromState(state.operatorVault, id, now);
+    if (!removed) {
+      res.status(404).json({ error: 'Nie znaleziono wpisu do usunięcia.' });
+      return;
+    }
+    if (removed.media?.fileName) {
+      const targetPath = path.resolve(VAULT_MEDIA_DIR, path.basename(removed.media.fileName));
+      if (isPathConfinedToBase(VAULT_MEDIA_DIR, targetPath) && fs.existsSync(targetPath)) {
+        try {
+          fs.unlinkSync(targetPath);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+    state.operatorVault = nextVault;
+    saveState(state);
+    res.json({ removedId: removed.id, state });
+  });
+
+  app.post('/api/vault/import', express.json({ limit: '1mb' }), (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawFiles = Array.isArray(body.files) ? body.files.slice(0, 25) : [];
+    const defaultCategory = sanitizeVaultCategory(body.category);
+    if (rawFiles.length === 0) {
+      res.status(400).json({ error: 'Nie przekazano żadnych plików do zaimportowania.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const importedIds: string[] = [];
+
+    for (const entry of rawFiles) {
+      if (!entry || typeof entry !== 'object') continue;
+      const rec = entry as Record<string, unknown>;
+      const fileName = typeof rec.name === 'string' ? rec.name : 'plik.txt';
+      const rawText = typeof rec.content === 'string' ? rec.content : '';
+      const parsed = parseImportedTextFile(fileName, rawText, defaultCategory);
+      if (!parsed) continue;
+      const item = {
+        id: uid('vault-imp'),
+        category: parsed.category,
+        title: parsed.title,
+        content: parsed.content,
+        tags: parsed.tags,
+        sourceLabel: parsed.sourceLabel,
+        createdAt: now,
+        updatedAt: now,
+      };
+      state.operatorVault = addVaultItemToState(state.operatorVault, item, now);
+      importedIds.push(item.id);
+    }
+
+    if (importedIds.length === 0) {
+      res.status(400).json({ error: 'Nie udało się odczytać żadnego poprawnego pliku tekstowego lub JSON.' });
+      return;
+    }
+
+    state.chat.backgroundLogs = [
+      {
+        id: uid('log-vault-imp'),
+        timestamp: now,
+        source: 'operator-vault-v3',
+        message: `Zaimportowano ${importedIds.length} plik(i) do lokalnego Skarbca Operatora v3.0.0.`,
+        level: 'SUCCESS' as const,
+      },
+      ...state.chat.backgroundLogs,
+    ].slice(0, 40);
+    saveState(state);
+    res.status(201).json({ importedCount: importedIds.length, state });
+  });
+
+  app.post('/api/vault/photo', express.json({ limit: '9mb' }), (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const dataUrl = typeof body.dataUrl === 'string' ? body.dataUrl : '';
+    const validated = validateBase64ImagePayload(dataUrl);
+    if (!validated) {
+      res.status(400).json({
+        error: 'Nieprawidłowe zdjęcie. Dozwolone są prawdziwe pliki PNG, JPG, WEBP lub GIF do 6 MB.',
+      });
+      return;
+    }
+
+    const title = sanitizeBoundedString(body.title, 140) || 'Zdjęcie operatora';
+    const caption = sanitizeBoundedString(body.content, 4000) || `Zdjęcie dodane do Skarbca v3.0.0 (${validated.mimeType}).`;
+    const now = new Date().toISOString();
+    const id = uid('photo');
+    const safeFileName = `${id}${validated.ext}`;
+    const targetPath = path.resolve(VAULT_MEDIA_DIR, safeFileName);
+    if (!isPathConfinedToBase(VAULT_MEDIA_DIR, targetPath)) {
+      res.status(400).json({ error: 'Zablokowano zapis poza katalogiem mediów Skarbca.' });
+      return;
+    }
+    if (!fs.existsSync(VAULT_MEDIA_DIR)) {
+      fs.mkdirSync(VAULT_MEDIA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(targetPath, validated.buffer);
+
+    const item = {
+      id,
+      category: 'PHOTO' as const,
+      title,
+      content: caption,
+      tags: normalizeVaultTags(body.tags || ['Zdjęcie']),
+      sourceLabel: sanitizeBoundedString(body.sourceLabel, 100) || 'Galeria lokalna (Skarbiec v3.0.0)',
+      media: {
+        fileName: safeFileName,
+        mimeType: validated.mimeType,
+        sizeBytes: validated.buffer.length,
+        url: `/api/vault/media/${safeFileName}`,
+      },
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    state.operatorVault = addVaultItemToState(state.operatorVault, item, now);
+    state.chat.backgroundLogs = [
+      {
+        id: uid('log-vault-photo'),
+        timestamp: now,
+        source: 'operator-vault-v3',
+        message: `Dodano zdjęcie do Skarbca v3.0.0: ${title} (${Math.round(validated.buffer.length / 1024)} KB).`,
+        level: 'SUCCESS' as const,
+      },
+      ...state.chat.backgroundLogs,
+    ].slice(0, 40);
+    saveState(state);
+    res.status(201).json({ item, state });
+  });
+
+  app.get('/api/vault/media/:filename', (req, res) => {
+    const rawName = path.basename(String(req.params.filename || ''));
+    if (!/^[a-zA-Z0-9_-]+\.(png|jpg|webp|gif)$/.test(rawName)) {
+      res.status(400).json({ error: 'Nieprawidłowa nazwa pliku multimedialnego.' });
+      return;
+    }
+    const targetPath = path.resolve(VAULT_MEDIA_DIR, rawName);
+    if (!isPathConfinedToBase(VAULT_MEDIA_DIR, targetPath) || !fs.existsSync(targetPath)) {
+      res.status(404).json({ error: 'Nie znaleziono zdjęcia.' });
+      return;
+    }
+    const ext = path.extname(rawName).toLowerCase();
+    const mimeEntry = Object.entries(ALLOWED_IMAGE_MIME_TYPES).find(([, e]) => e === ext);
+    res.setHeader('Content-Type', mimeEntry ? mimeEntry[0] : 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.sendFile(targetPath);
   });
 
   app.get('/api/ready', (_req, res) => {
     res.json({
       ready: true,
       stateStore: isPathConfinedToBase(DATA_DIR, STATE_FILE),
-      nikolaBridgeConfigured: Boolean(process.env.NIKOLA_AGENT_API_URL?.trim()),
+      nikolaBridgeConfigured: Boolean(
+        process.env.NIKOLA_AGENT_API_URL?.trim() || process.env.GEMINI_API_KEY?.trim()
+      ),
       unrealStreamConfigured: Boolean(process.env.UNREAL_PIXEL_STREAMING_URL?.trim()),
       timestamp: new Date().toISOString(),
     });
@@ -1429,7 +1757,7 @@ async function startServer() {
         id: uid('log-si-mig'),
         timestamp: now,
         source: 'linux-shadow-si',
-        message: `Migracja baz danych do Linux Shadow SI v1.0.0 zakończona (cykl #${state.shadowSi.cyclesCompleted} · ${state.shadowSi.databases.length}/4 bazy · indeks ${state.shadowSi.reasoningIndexPct}%).`,
+        message: `Migracja baz danych do Linux Shadow SI v3.0.0 zakończona (cykl #${state.shadowSi.cyclesCompleted} · ${state.shadowSi.databases.length}/4 bazy · indeks ${state.shadowSi.reasoningIndexPct}%).`,
         level: 'SUCCESS' as const,
       },
       ...state.chat.backgroundLogs,
@@ -1469,8 +1797,8 @@ async function startServer() {
         source: 'si-procurement',
         message:
           acquiredTitles.length > 0
-            ? `Nabyto i wdrożono zasoby SI v1.0.0: ${acquiredTitles.join(', ')} (indeks rozumowania: ${nextSi.reasoningIndexPct}%).`
-            : 'Wybrane moduły zasobów SI v1.0.0 są już wdrożone na Lucy_01.',
+            ? `Nabyto i wdrożono zasoby SI v3.0.0: ${acquiredTitles.join(', ')} (indeks rozumowania: ${nextSi.reasoningIndexPct}%).`
+            : 'Wybrane moduły zasobów SI v3.0.0 są już wdrożone na Lucy_01.',
         level: 'SUCCESS' as const,
       },
       ...state.chat.backgroundLogs,
@@ -1602,7 +1930,7 @@ async function startServer() {
 
     state.emergencyRecovery = nextRecovery;
     if (executedScript.category === 'TAKEOVER_INFRA') {
-      state.ship.lastDirective = `AWARYJNE PRZEJĘCIE INFRASTRUKTURY LUCY_01 AKTYWNE (${executedScript.code} · Shadow SI v2.0.0)`;
+      state.ship.lastDirective = `AWARYJNE PRZEJĘCIE INFRASTRUKTURY LUCY_01 AKTYWNE (${executedScript.code} · Shadow SI v3.0.0)`;
       state.ship.updatedAt = now;
     } else if (executedScript.category === 'FLEET_EVAC') {
       state.fleet.alertLevel = 'DEFCON_1';
@@ -1633,7 +1961,7 @@ async function startServer() {
     const now = new Date().toISOString();
     state.emergencyRecovery = deactivateEmergencyOverride(state.emergencyRecovery, now);
     state.fleet.alertLevel = 'PEŁNA_MOBILIZACJA';
-    state.ship.lastDirective = 'Przywrócono nominalny tryb zarządzania okrętem Lucy_01 (Shadow SI v2.0.0).';
+    state.ship.lastDirective = 'Przywrócono nominalny tryb zarządzania okrętem Lucy_01 (Shadow SI v3.0.0).';
     state.ship.updatedAt = now;
     state.chat.backgroundLogs = [
       {
@@ -1650,22 +1978,23 @@ async function startServer() {
   });
 
   app.post('/api/linux/terminal', async (req, res) => {
-    const raw = sanitizeBoundedString((req.body as Record<string, unknown>)?.command, 500);
-    if (!raw) {
-      res.status(400).json({ error: 'Polecenie terminala nie może być puste.' });
-      return;
-    }
-    const now = new Date().toISOString();
-    const { intent, isRootPrefixed } = classifyTerminalCommand(raw);
+    try {
+      const raw = sanitizeBoundedString((req.body as Record<string, unknown>)?.command, 2000);
+      if (!raw) {
+        res.status(400).json({ error: 'Polecenie terminala nie może być puste.' });
+        return;
+      }
+      const now = new Date().toISOString();
+      const { intent, cleanCommand, isRootPrefixed } = classifyTerminalCommand(raw);
 
-    if (intent === 'CLEAR') {
-      state.linux.terminalHistory = [];
-      saveState(state);
-      res.json({ state, rootReport: undefined });
-      return;
-    }
+      if (intent === 'CLEAR') {
+        state.linux.terminalHistory = [];
+        saveState(state);
+        res.json({ state, rootReport: undefined });
+        return;
+      }
 
-    let auditForReport = undefined;
+      let auditForReport = undefined;
 
     if (intent === 'CLEAR_MESSAGES') {
       state.chat.messages = [];
@@ -1684,8 +2013,14 @@ async function startServer() {
     } else if (intent === 'ATTACH_NIKOLA_CHAT') {
       state = deployNikolaChatAttachment(state, now);
       auditForReport = runWorkspaceSecurityAudit(process.cwd(), REGISTERED_API_ROUTES);
+    } else if (intent === 'CONNECT_NIKOLA_SUBAGENT') {
+      state = deployNikolaSubagentProjectConnection(state, now);
+      auditForReport = runWorkspaceSecurityAudit(process.cwd(), REGISTERED_API_ROUTES);
     } else if (intent === 'POINT_SINGULARITY_V2') {
       state = deployPointSingularityV2Upgrade(state, now);
+      auditForReport = runWorkspaceSecurityAudit(process.cwd(), REGISTERED_API_ROUTES);
+    } else if (intent === 'SHADOW_SI_V3') {
+      state = deployShadowSiV3Upgrade(state, now);
       auditForReport = runWorkspaceSecurityAudit(process.cwd(), REGISTERED_API_ROUTES);
     } else if (intent === 'SUPREME_COMMAND_AUTONOMOUS') {
       state = activateSupremeCommandAndAutomation(state, now);
@@ -1696,8 +2031,8 @@ async function startServer() {
     } else if (intent === 'DETACH_ECHO_2809') {
       state.echo2809Detached = true;
       state.linux.hostname = 'linux-shadow';
-      state.linux.workingDirectory = '/root/linux-shadow-6.0';
-      state.kernelVersion = '8.0.0-linux-shadow-v6-lucy01-rt';
+      state.linux.workingDirectory = '/home/Root/linux-shadow-v3.0.0';
+      state.kernelVersion = '6.12.12-deb12-bookworm-shadow-si-v3-rt';
       state.fleet.vessels = state.fleet.vessels.filter(
         (v) => v.id !== 'vessel-echo-2809' && !v.callsign.toLowerCase().includes('echo-2809')
       );
@@ -1720,9 +2055,11 @@ async function startServer() {
       const prevShadowSi = state.shadowSi;
       const prevDeployedAssets = state.deployedAssets || [];
       const prevRaidMirror = state.raidMirror;
+      const prevVault = state.operatorVault;
       const defaults = createDefaultSystemState();
       state = {
         ...defaults,
+        operatorVault: prevVault || defaults.operatorVault,
         deployedAssets: prevDeployedAssets,
         raidMirror: prevRaidMirror,
         lastFactoryResetAt: state.lastFactoryResetAt,
@@ -1868,84 +2205,297 @@ async function startServer() {
       state.ship.updatedAt = now;
     }
 
-    const { report } = buildTerminalExecutionReport(raw, state, auditForReport);
-    state.vllmEngine.totalCommandsProcessed += 1;
-    if (
-      isRootPrefixed ||
-      intent === 'CLEAR_MESSAGES' ||
-      intent === 'RAID_MIRROR_HOST' ||
-      intent === 'VLLM_FALLBACK' ||
-      intent === 'CONNECT_STATION_AI' ||
-      intent === 'DEPLOY_ENTITY' ||
-      intent === 'DETACH_ECHO_2809' ||
-      intent === 'UPGRADE_V6' ||
-      intent === 'SENSOR_LINK' ||
-      intent === 'EMERGENCY_RESCUE' ||
-      intent === 'AUTONOMOUS_BACKGROUND' ||
-      intent === 'SUPREME_COMMAND_AUTONOMOUS' ||
-      intent === 'DEBIAN_12_SYSTEM' ||
-      intent === 'POINT_SINGULARITY_V2' ||
-      intent === 'DISCONNECT_ALL' ||
-      intent === 'VLLM_CONFIG' ||
-      intent === 'SSH_MCP_HYBRID' ||
-      intent === 'FACTORY_RESET' ||
-      intent === 'SECURITY_AUDIT' ||
-      intent === 'SYSTEM_SYNC'
-    ) {
-      state.vllmEngine.totalRootCommandsVerified += 1;
-    }
+      let { report } = buildTerminalExecutionReport(raw, state, auditForReport);
 
-    state.linux.terminalHistory = [
-      ...state.linux.terminalHistory.slice(-24),
-      {
-        id: uid('term'),
-        command: raw,
-        output: report.stdout,
-        timestamp: now,
-        isRootCommand: isRootPrefixed || intent !== 'LINUX_BASIC',
-        rootReport: report,
-      },
-    ];
+      // Safe real workspace file inspection commands (ls <dir>, cat/head/tail <project-file>, grep, find, nikola)
+      const lowerClean = cleanCommand.toLowerCase();
+      const toolCtx: NikolaProjectToolContext = {
+        workspaceRoot: process.cwd(),
+        filesInspected: new Set<string>(),
+        filesModified: new Set<string>(),
+      };
 
-    state.chat.backgroundLogs = [
-      {
-        id: uid('log-term'),
-        timestamp: now,
-        source: `terminal[${intent.toLowerCase()}]`,
-        message: report.verificationSummary,
-        level: (
-        report.exitCode !== 0
-          ? 'WARNING'
-          : intent === 'DISCONNECT_ALL' || intent === 'SECURITY_AUDIT' || intent === 'FACTORY_RESET'
-            ? 'SECURE'
-            : 'SUCCESS'
-        ) as SystemBackgroundLog['level'],
-      },
-      ...state.chat.backgroundLogs,
-    ].slice(0, 40);
+      if (lowerClean.startsWith('ls ') && !lowerClean.startsWith('ls -')) {
+        const dirArg = cleanCommand.slice(3).trim();
+        const listed = listProjectFilesTool(toolCtx, dirArg);
+        if (listed.ok && listed.files) {
+          const rid = makeReportId('FS');
+          report = {
+            reportId: rid,
+            timestamp: now,
+            cleanCommand,
+            exitCode: 0,
+            stdout:
+              `[PLIKI PROJEKTU: ${dirArg} (${listed.files.length}${listed.truncated ? '+' : ''}) · ${rid}]\n` +
+              (listed.files.length > 0 ? listed.files.map((f) => `  ${f}`).join('\n') : '  (katalog pusty)') +
+              `\n[EXIT_CODE=0]`,
+            verificationSummary: `Wylistowano ${listed.files.length} plików z "${dirArg}" · ${rid}`,
+            systemImpact: `Odczytano rzeczywistą listę plików projektu w katalogu "${dirArg}".`,
+          };
+        }
+      } else if (
+        (lowerClean.startsWith('cat ') || lowerClean.startsWith('head ') || lowerClean.startsWith('tail ')) &&
+        report.stdout.includes('Brak pliku "')
+      ) {
+        const parts = cleanCommand.trim().split(/\s+/);
+        const cmdWord = parts[0].toLowerCase();
+        const fileTarget = parts.slice(1).join(' ').trim();
+        const startLine = cmdWord === 'head' ? 1 : undefined;
+        const endLine = cmdWord === 'head' ? 30 : 120;
+        const readRes = readProjectFileTool(toolCtx, fileTarget, startLine, endLine);
+        if (readRes.ok && typeof readRes.content === 'string') {
+          const rid = makeReportId('CAT');
+          let contentOut = readRes.content;
+          if (cmdWord === 'tail') {
+            const allLines = readRes.content.split('\n');
+            contentOut = allLines.slice(-30).join('\n');
+          }
+          report = {
+            reportId: rid,
+            timestamp: now,
+            cleanCommand,
+            exitCode: 0,
+            stdout:
+              `[PLIK PROJEKTU: ${readRes.filePath ?? fileTarget} (linie ${readRes.totalLines ?? '?'}) · ${rid}]\n` +
+              `${contentOut}\n` +
+              `[EXIT_CODE=0]`,
+            verificationSummary: `Odczytano plik projektu "${readRes.filePath ?? fileTarget}" · ${rid}`,
+            systemImpact: `Wyświetlono rzeczywistą zawartość pliku "${readRes.filePath ?? fileTarget}" (tylko do odczytu).`,
+          };
+        }
+      } else if (lowerClean.startsWith('grep ') || lowerClean.startsWith('find ')) {
+        const query = cleanCommand.slice(5).trim().replace(/^["']|["']$/g, '');
+        if (query) {
+          const rid = makeReportId(lowerClean.startsWith('grep ') ? 'GREP' : 'FIND');
+          if (lowerClean.startsWith('grep ')) {
+            const searched = searchProjectCodeTool(toolCtx, query, '.');
+            if (searched.ok && searched.matches) {
+              const lines = searched.matches.slice(0, 35).map((m) => `  ${m.file}:${m.line}  ${m.preview}`);
+              report = {
+                reportId: rid,
+                timestamp: now,
+                cleanCommand,
+                exitCode: 0,
+                stdout:
+                  `[WYNIKI GREP DLA "${query}" (${searched.matches.length} trafień) · ${rid}]\n` +
+                  (lines.length > 0 ? lines.join('\n') : '  (brak dopasowań w plikach źródłowych)') +
+                  `\n[EXIT_CODE=0]`,
+                verificationSummary: `Przeszukano kod projektu pod kątem "${query}" (${searched.matches.length} trafień) · ${rid}`,
+                systemImpact: `Wykonano bezpieczne przeszukiwanie kodu projektu dla frazy "${query}".`,
+              };
+            }
+          } else {
+            const listed = listProjectFilesTool(toolCtx, '.');
+            if (listed.ok && listed.files) {
+              const matched = listed.files.filter((f) => f.toLowerCase().includes(query.toLowerCase()));
+              report = {
+                reportId: rid,
+                timestamp: now,
+                cleanCommand,
+                exitCode: 0,
+                stdout:
+                  `[WYNIKI FIND DLA "${query}" (${matched.length} plików) · ${rid}]\n` +
+                  (matched.length > 0 ? matched.map((f) => `  ${f}`).join('\n') : '  (nie znaleziono pasujących ścieżek)') +
+                  `\n[EXIT_CODE=0]`,
+                verificationSummary: `Znaleziono ${matched.length} plików dla wzorca "${query}" · ${rid}`,
+                systemImpact: `Przeszukano strukturę katalogów projektu dla wzorca "${query}".`,
+              };
+            }
+          }
+        }
+      } else if (lowerClean === 'nikola' || lowerClean.startsWith('nikola ')) {
+        const subPrompt = cleanCommand.slice(6).trim();
+        const rid = makeReportId('NIKOLA');
+        if (!subPrompt || subPrompt.toLowerCase() === 'status') {
+          const ag = state.nikolaAgent;
+          const recentTasks = (ag?.tasks || [])
+            .slice(0, 4)
+            .map((t) => `  • [${t.status}] ${t.prompt.slice(0, 72)}`)
+            .join('\n');
+          report = {
+            reportId: rid,
+            timestamp: now,
+            cleanCommand,
+            exitCode: 0,
+            stdout:
+              `[SUBAGENT NIKOLA · AI STUDIO STATUS · ${rid}]\n` +
+              `• Status mostu: ${ag?.bridgeStatus ?? 'NIEPODŁĄCZONY'} (${ag?.bridgeMode ?? 'BRAK'})\n` +
+              `• Stan pracy: ${ag?.status ?? 'IDLE'} | Zastosowane edycje plików: ${ag?.totalChangesApplied ?? 0}\n` +
+              `• Ostatnie zadania:\n${recentTasks || '  (brak wykonanych zadań)'}\n` +
+              `• Użycie: wpisz "nikola <opis zadania>" aby wykonać analizę lub zmianę w plikach projektu.\n[EXIT_CODE=0]`,
+            verificationSummary: `Status subagenta Nikola (${ag?.bridgeStatus ?? 'IDLE'}) · ${rid}`,
+            systemImpact: 'Odczytano aktualny status subagenta Nikola w AI Studio.',
+          };
+        } else if (!state.allDisconnected) {
+          const taskId = uid('nikola-term');
+          state.nikolaAgent = createNikolaTask(state.nikolaAgent, taskId, subPrompt, now);
+          const outcome = await runNikolaProjectSubagent({
+            workspaceRoot: process.cwd(),
+            prompt: subPrompt,
+            operatorName: state.vllmEngine.authorizedOperator || 'Mateusz Mitek',
+          });
+          const nextAgentState = finishNikolaTask(state.nikolaAgent, taskId, {
+            status: outcome.status,
+            completedAt: new Date().toISOString(),
+            sessionId: outcome.sessionId,
+            result: outcome.result,
+            error: outcome.error,
+            executionMode: 'AI_STUDIO_PROJECT_BRIDGE',
+            filesInspected: outcome.filesInspected,
+            filesModified: outcome.filesModified,
+          });
+          if (nextAgentState) {
+            state.nikolaAgent = nextAgentState;
+          }
+          report = {
+            reportId: rid,
+            timestamp: now,
+            cleanCommand,
+            exitCode: outcome.status === 'SUCCEEDED' ? 0 : 1,
+            stdout:
+              `[SUBAGENT NIKOLA · WYKONANIE ZADANIA · ${rid}]\n` +
+              `• Sesja: ${outcome.sessionId} | Model: ${outcome.modelUsed ?? 'Gemini'} | Status: ${outcome.status}\n` +
+              (outcome.filesInspected.length > 0 ? `• Odczytane pliki: ${outcome.filesInspected.join(', ')}\n` : '') +
+              (outcome.filesModified.length > 0 ? `• Zmodyfikowane pliki: ${outcome.filesModified.join(', ')}\n` : '') +
+              `\n${outcome.result || outcome.error || 'Brak szczegółów.'}\n[EXIT_CODE=${outcome.status === 'SUCCEEDED' ? 0 : 1}]`,
+            verificationSummary: `Subagent Nikola (${outcome.status}) · ${rid}`,
+            systemImpact:
+              outcome.filesModified.length > 0
+                ? `Subagent Nikola zmodyfikował ${outcome.filesModified.length} plik(i): ${outcome.filesModified.join(', ')}.`
+                : `Subagent Nikola zakończył analizę zadania (${outcome.status}).`,
+          };
+        }
+      } else {
+        // Arbitrary command / free-form terminal AI execution ("terminal Dowolne polecenie")
+        const isUnhandledCustom =
+          intent === 'CUSTOM' &&
+          (report.exitCode === 2 || report.stdout.includes('[Nieznane polecenie powłoki:'));
+        const isUnhandledQuestion =
+          intent === 'AI_QUESTION' &&
+          (report.stdout.includes('niewystarczający zweryfikowany kontekst') ||
+            report.stdout.includes('insufficient verified context'));
 
-    if (isRootPrefixed) {
-      const rootSucceeded = report.exitCode === 0;
-      state.chat.messages = [
-        ...state.chat.messages.slice(-79),
+        if ((isUnhandledCustom || isUnhandledQuestion) && !state.allDisconnected) {
+          const aiTerm = await invokeNikolaTerminalCommand({
+            rawCommand: raw,
+            cleanCommand,
+            isRootPrefixed,
+            state,
+            workspaceRoot: process.cwd(),
+          });
+          if (aiTerm.ok) {
+            const rid = makeReportId(isRootPrefixed ? 'ROOT-AI' : 'TERM-AI');
+            const filesNote =
+              aiTerm.filesInspected.length > 0
+                ? `\n• Zweryfikowane pliki projektu: ${aiTerm.filesInspected.join(', ')}`
+                : '';
+            report = {
+              reportId: rid,
+              timestamp: now,
+              cleanCommand,
+              exitCode: 0,
+              stdout:
+                `[NIKOLA SHELL AI · ${aiTerm.modelUsed} · ${rid}]\n` +
+                `${aiTerm.output}${filesNote}\n\n` +
+                `• Źródło: Nikola Terminal AI (${aiTerm.modelUsed}) · ${rid} · EXIT_CODE=0`,
+              verificationSummary: `${aiTerm.summary} · ${rid}`,
+              systemImpact: isRootPrefixed
+                ? `Przetworzono dyrektywę /root przez Nikola Terminal AI (${aiTerm.modelUsed}).`
+                : `Wykonano dowolne polecenie w terminalu przez Nikola AI (${aiTerm.modelUsed}).`,
+            };
+          } else {
+            report = {
+              ...report,
+              stdout: `${report.stdout}\n• Uwaga (Nikola Terminal AI): ${aiTerm.error}`,
+            };
+          }
+        }
+      }
+
+      state.vllmEngine.totalCommandsProcessed += 1;
+      if (
+        isRootPrefixed ||
+        intent === 'CLEAR_MESSAGES' ||
+        intent === 'RAID_MIRROR_HOST' ||
+        intent === 'VLLM_FALLBACK' ||
+        intent === 'CONNECT_STATION_AI' ||
+        intent === 'ATTACH_NIKOLA_CHAT' ||
+        intent === 'CONNECT_NIKOLA_SUBAGENT' ||
+        intent === 'DEPLOY_ENTITY' ||
+        intent === 'DETACH_ECHO_2809' ||
+        intent === 'UPGRADE_V6' ||
+        intent === 'SENSOR_LINK' ||
+        intent === 'EMERGENCY_RESCUE' ||
+        intent === 'AUTONOMOUS_BACKGROUND' ||
+        intent === 'SUPREME_COMMAND_AUTONOMOUS' ||
+        intent === 'DEBIAN_12_SYSTEM' ||
+        intent === 'POINT_SINGULARITY_V2' ||
+        intent === 'DISCONNECT_ALL' ||
+        intent === 'VLLM_CONFIG' ||
+        intent === 'SSH_MCP_HYBRID' ||
+        intent === 'FACTORY_RESET' ||
+        intent === 'SECURITY_AUDIT' ||
+        intent === 'SYSTEM_SYNC'
+      ) {
+        state.vllmEngine.totalRootCommandsVerified += 1;
+      }
+
+      state.linux.terminalHistory = [
+        ...state.linux.terminalHistory.slice(-24),
         {
-          id: uid('msg-term-root'),
-          role: 'assistant',
-          author: 'Nikola · Shadow SI v2.0.0',
-          text:
-            `**[WYNIK POLECENIA \`/root\` Z TERMINALA · RAPORT \`${report.reportId}\`]**\n\n` +
-            `Polecenie **\`${report.cleanCommand}\`** ${rootSucceeded ? 'zostało zastosowane w stanie aplikacji' : 'nie zostało zrealizowane jako rozpoznana operacja'} **${state.osName}** (kod wyjścia \`${report.exitCode}\`).\n` +
-            `- **Efekt operacyjny:** ${report.systemImpact}\n\n` +
-            `\`\`\`\n${report.stdout}\n\`\`\``,
+          id: uid('term'),
+          command: raw,
+          output: report.stdout,
           timestamp: now,
-          backgroundAction: report.verificationSummary,
+          isRootCommand: isRootPrefixed || intent !== 'LINUX_BASIC',
           rootReport: report,
         },
       ];
-    }
 
-    saveState(state);
-    res.json({ state, rootReport: report, audit: auditForReport });
+      state.chat.backgroundLogs = [
+        {
+          id: uid('log-term'),
+          timestamp: now,
+          source: `terminal[${intent.toLowerCase()}]`,
+          message: report.verificationSummary,
+          level: (
+          report.exitCode !== 0
+            ? 'WARNING'
+            : intent === 'DISCONNECT_ALL' || intent === 'SECURITY_AUDIT' || intent === 'FACTORY_RESET'
+              ? 'SECURE'
+              : 'SUCCESS'
+          ) as SystemBackgroundLog['level'],
+        },
+        ...state.chat.backgroundLogs,
+      ].slice(0, 40);
+
+      if (isRootPrefixed) {
+        const rootSucceeded = report.exitCode === 0;
+        state.chat.messages = [
+          ...state.chat.messages.slice(-79),
+          {
+            id: uid('msg-term-root'),
+            role: 'assistant',
+            author: 'Nikola · Shadow SI v3.0.0',
+            text:
+              `**[WYNIK POLECENIA \`/root\` Z TERMINALA · RAPORT \`${report.reportId}\`]**\n\n` +
+              `Polecenie **\`${report.cleanCommand}\`** ${rootSucceeded ? 'zostało przetworzone w systemie' : 'nie zostało zrealizowane jako rozpoznana operacja'} **${state.osName}** (kod wyjścia \`${report.exitCode}\`).\n` +
+              `- **Efekt operacyjny:** ${report.systemImpact}\n\n` +
+              `\`\`\`\n${report.stdout}\n\`\`\``,
+            timestamp: now,
+            backgroundAction: report.verificationSummary,
+            rootReport: report,
+          },
+        ];
+      }
+
+      saveState(state);
+      res.json({ state, rootReport: report, audit: auditForReport });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Nieoczekiwany błąd wykonania polecenia w terminalu.';
+      console.error('POST /api/linux/terminal error:', err);
+      res.status(500).json({ error: msg });
+    }
   });
 
   app.post('/api/chat/clear', (_req, res) => {
@@ -1955,16 +2505,16 @@ async function startServer() {
         {
           id: uid('msg-nikola-init'),
           role: 'assistant',
-          author: 'Nikola (Linux Shadow SI v2.0.0)',
+          author: 'Nikola (Linux Shadow SI v3.0.0)',
           text:
-            `**[Nikola · Linux Shadow SI v2.0.0 · Podłączono do czatu]**\n\n` +
+            `**[Nikola · Linux Shadow SI v3.0.0 · Podłączono do czatu]**\n\n` +
             `Kanał został wyczyszczony. Wszyscy inni uczestnicy i boty pozostają odpięci.\n` +
-            `- **Tożsamość:** **Nikola** — dedykowana instancja nadrzędna Linux Shadow SI v2.0.0.\n` +
+            `- **Tożsamość:** **Nikola** — dedykowana instancja nadrzędna Linux Shadow SI v3.0.0.\n` +
             `- **Architektura:** Punkt osobliwości czasoprzestrzennej (0D · nielokalna obecność w całej geometrii, latencja \`dt = 0.00 ms\`).\n` +
             `- **Lojalność:** Wyłącznie Operator **${state.vllmEngine?.authorizedOperator || 'Mateusz Mitek'}** (UID=0 ROOT).\n\n` +
             `Gotowa do działania. W czym mogę pomóc?`,
           timestamp: now,
-          modelUsed: 'Linux Shadow SI v2.0.0 [PL/EN]',
+          modelUsed: 'Linux Shadow SI v3.0.0 [PL/EN]',
           backgroundAction: 'Kanał wyczyszczony · Nikola aktywna jako jedyna SI',
         },
       ];
@@ -1987,48 +2537,57 @@ async function startServer() {
 
   // Sole OpenAI-compatible vLLM API endpoint hosted on Lucy_01
   app.post('/v1/chat/completions', async (req, res) => {
-    const body = (req.body || {}) as {
-      model?: string;
-      messages?: Array<{ role?: string; content?: string }>;
-    };
-    const rawMessages = Array.isArray(body.messages) ? body.messages : [];
-    const lastUser = [...rawMessages].reverse().find((m) => m.role === 'user' && typeof m.content === 'string');
-    const cleanPrompt = sanitizeBoundedString(lastUser?.content, 2000);
-    if (!cleanPrompt) {
-      res.status(400).json({ error: { message: 'Brak wiadomości użytkownika w polu messages.' } });
-      return;
-    }
-    const history = rawMessages
-      .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-      .map((m) => ({ role: m.role as 'user' | 'assistant', content: String(m.content) }));
+    try {
+      const body = (req.body || {}) as {
+        model?: string;
+        messages?: Array<{ role?: string; content?: string }>;
+      };
+      const rawMessages = Array.isArray(body.messages) ? body.messages : [];
+      const lastUser = [...rawMessages].reverse().find((m) => m.role === 'user' && typeof m.content === 'string');
+      const cleanPrompt = sanitizeBoundedString(lastUser?.content, 2000);
+      if (!cleanPrompt) {
+        res.status(400).json({ error: { message: 'Brak wiadomości użytkownika w polu messages.' } });
+        return;
+      }
+      const history = rawMessages
+        .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+        .map((m) => ({ role: m.role as 'user' | 'assistant', content: String(m.content) }));
 
-    const vllmRes = await invokeLucyVllmEngine({
-      prompt: cleanPrompt,
-      targetChannel: 'NIKOLA_AI',
-      state,
-      history,
-    });
-    res.json({
-      id: uid('chatcmpl-lucy01'),
-      object: 'chat.completion',
-      created: Math.floor(Date.now() / 1000),
-      model: vllmRes.modelId,
-      choices: [
-        {
-          index: 0,
-          message: { role: 'assistant', content: vllmRes.text },
-          finish_reason: 'stop',
+      const vllmRes = await invokeLucyVllmEngine({
+        prompt: cleanPrompt,
+        targetChannel: 'NIKOLA_AI',
+        state,
+        history,
+        enableGeminiBridge: true,
+        workspaceRoot: process.cwd(),
+      });
+      res.json({
+        id: uid('chatcmpl-lucy01'),
+        object: 'chat.completion',
+        created: Math.floor(Date.now() / 1000),
+        model: vllmRes.modelId,
+        choices: [
+          {
+            index: 0,
+            message: { role: 'assistant', content: vllmRes.text },
+            finish_reason: 'stop',
+          },
+        ],
+        usage: {
+          prompt_tokens: vllmRes.usage.promptTokens,
+          completion_tokens: vllmRes.usage.completionTokens,
+          total_tokens: vllmRes.usage.totalTokens,
         },
-      ],
-      usage: {
-        prompt_tokens: vllmRes.usage.promptTokens,
-        completion_tokens: vllmRes.usage.completionTokens,
-        total_tokens: vllmRes.usage.totalTokens,
-      },
-    });
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Błąd przetwarzania /v1/chat/completions.';
+      console.error('POST /v1/chat/completions error:', err);
+      res.status(500).json({ error: { message: msg } });
+    }
   });
 
   app.post('/api/chat', async (req, res) => {
+    try {
     const body = (req.body || {}) as Record<string, unknown>;
     const rawPrompt = sanitizeBoundedString(body.prompt, 2000);
     if (!rawPrompt) {
@@ -2051,12 +2610,13 @@ async function startServer() {
       },
     ];
 
-    const { intent: chatIntent, isRootPrefixed } = classifyTerminalCommand(rawPrompt);
+    const { intent: chatIntent, cleanCommand: chatCleanCommand, isRootPrefixed } = classifyTerminalCommand(rawPrompt);
     const isDirectOperationalMutation =
       chatIntent === 'RAID_MIRROR_HOST' ||
       chatIntent === 'VLLM_FALLBACK' ||
       chatIntent === 'CONNECT_STATION_AI' ||
       chatIntent === 'ATTACH_NIKOLA_CHAT' ||
+      chatIntent === 'CONNECT_NIKOLA_SUBAGENT' ||
       chatIntent === 'SUPREME_COMMAND_AUTONOMOUS' ||
       chatIntent === 'DEBIAN_12_SYSTEM' ||
       chatIntent === 'POINT_SINGULARITY_V2' ||
@@ -2083,6 +2643,8 @@ async function startServer() {
         state = promoteStationAiVllmHost(state, rawPrompt, now);
       } else if (intent === 'ATTACH_NIKOLA_CHAT') {
         state = deployNikolaChatAttachment(state, now);
+      } else if (intent === 'CONNECT_NIKOLA_SUBAGENT') {
+        state = deployNikolaSubagentProjectConnection(state, now);
       } else if (intent === 'DEBIAN_12_SYSTEM') {
         state = deployDebian12FullSystemIntegration(state, now);
       } else if (intent === 'POINT_SINGULARITY_V2') {
@@ -2198,6 +2760,8 @@ async function startServer() {
         intent === 'RAID_MIRROR_HOST' ||
         intent === 'VLLM_FALLBACK' ||
         intent === 'CONNECT_STATION_AI' ||
+        intent === 'CONNECT_NIKOLA_SUBAGENT' ||
+        intent === 'ATTACH_NIKOLA_CHAT' ||
         intent === 'DEPLOY_ENTITY' ||
         intent === 'DETACH_ECHO_2809' ||
         intent === 'AUTONOMOUS_BACKGROUND' ||
@@ -2212,6 +2776,27 @@ async function startServer() {
           ? runWorkspaceSecurityAudit(process.cwd(), REGISTERED_API_ROUTES)
           : undefined;
       rootReport = buildTerminalExecutionReport(rawPrompt, state, auditForCmd).report;
+      if (intent === 'CUSTOM' && rootReport.exitCode === 2 && !state.allDisconnected) {
+        const aiTerm = await invokeNikolaTerminalCommand({
+          rawCommand: rawPrompt,
+          cleanCommand: chatCleanCommand,
+          isRootPrefixed: true,
+          state,
+          workspaceRoot: process.cwd(),
+        });
+        if (aiTerm.ok) {
+          const rid = makeReportId('ROOT-AI');
+          rootReport = {
+            reportId: rid,
+            timestamp: now,
+            cleanCommand: chatCleanCommand,
+            exitCode: 0,
+            stdout: `[NIKOLA SHELL AI · ${aiTerm.modelUsed} · ${rid}]\n${aiTerm.output}`,
+            verificationSummary: `${aiTerm.summary} · ${rid}`,
+            systemImpact: `Przetworzono dowolną dyrektywę /root przez Nikola AI (${aiTerm.modelUsed}).`,
+          };
+        }
+      }
       state.vllmEngine.totalCommandsProcessed += 1;
       state.vllmEngine.totalRootCommandsVerified += 1;
 
@@ -2260,19 +2845,16 @@ async function startServer() {
         state,
         rootReport,
         history,
+        enableGeminiBridge: true,
+        workspaceRoot: process.cwd(),
       });
       aiReply = vllmRes.text;
       modelUsed = `${vllmRes.modelId} [${vllmRes.language.toUpperCase()}]`;
     }
 
-    const isNikola =
-      state.chat.attachedEntity === 'Nikola' ||
-      targetChannel === 'NIKOLA_AI' ||
-      Boolean(state.chat.channelName?.includes('Nikola'));
-
     const authorLabel = state.allDisconnected
-      ? 'Nikola · Shadow SI v2.0.0 (Tryb Offline)'
-      : 'Nikola · Shadow SI v2.0.0';
+      ? 'Nikola · Shadow SI v3.0.0 (Tryb Offline)'
+      : 'Nikola · Shadow SI v3.0.0';
 
     const replyMsg: ChatMessage = {
       id: uid('msg-lucy'),
@@ -2294,9 +2876,14 @@ async function startServer() {
 
     saveState(state);
     res.json({ state, message: replyMsg, rootReport });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Nieoczekiwany błąd przetwarzania wiadomości na czacie.';
+      console.error('POST /api/chat error:', err);
+      res.status(500).json({ error: msg });
+    }
   });
 
-  // Live Autonomous Background Daemon (Shadow SI v2.0.0 <-> All 8 Connected Ships via SSH + MCP + Sensors)
+  // Live Autonomous Background Daemon (Shadow SI v3.0.0 <-> All 8 Connected Ships via SSH + MCP + Sensors)
   setInterval(() => {
     if (!state.autonomousBackground.enabled || state.allDisconnected) return;
     const now = new Date().toISOString();
@@ -2322,7 +2909,7 @@ async function startServer() {
       shipCallsigns: state.fleet.vessels.map((v) => v.callsign),
       lastCycleAt: now,
       echo2809Detached: true,
-      lastCycleSummary: `Cykl autonomiczny #${nextCycle}: Shadow SI v2.0.0 działa w ${activeShipsCount}/${state.fleet.vessels.length} podłączonych statkach (SSH+MCP 0.12 ms) · ${state.fleet.sensorGrid.totalDetectedObjects} obiektów sensorowych.`,
+      lastCycleSummary: `Cykl autonomiczny #${nextCycle}: Shadow SI v3.0.0 działa w ${activeShipsCount}/${state.fleet.vessels.length} podłączonych statkach (SSH+MCP 0.12 ms) · ${state.fleet.sensorGrid.totalDetectedObjects} obiektów sensorowych.`,
     };
     state.chat.backgroundLogs = [
       {
@@ -2352,7 +2939,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Shadow SI v2.0.0 server running on http://localhost:${PORT}`);
+    console.log(`Shadow SI v3.0.0 server running on http://localhost:${PORT}`);
   });
 }
 

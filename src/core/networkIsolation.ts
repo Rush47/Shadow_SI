@@ -33,7 +33,7 @@ function buildInfrastructureNodes(
   const baseNodes: InfrastructureExternalCutNode[] = [
     {
       id: 'infra-linux-shadow-core',
-      name: 'Rdzeń Shadow SI v2.0.0 (Brama Główna)',
+      name: 'Rdzeń Shadow SI v3.0.0 (Brama Główna)',
       scope: 'SYSTEM',
       externalConnectionsStatus: extStatus,
       internalFleetLink: isOffline ? 'LOCAL_ONLY' : 'CONNECTED_SSH_MCP',

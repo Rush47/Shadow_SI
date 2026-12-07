@@ -49,7 +49,7 @@ function buildDatabases(
       latencyMs: isOffline ? 0 : 0.14,
       status: ragStatus,
       roleSummary:
-        'Baza wiedzy SI v1.0.0: korpusy naukowe, inżynieria jądra Linux, kod systemowy i dwujęzyczna pamięć PL/EN.',
+        'Baza wiedzy SI v3.0.0: korpusy naukowe, inżynieria jądra Linux, kod systemowy i dwujęzyczna pamięć PL/EN.',
     },
     {
       id: 'db-sensordb-fleet',
@@ -72,6 +72,17 @@ function buildDatabases(
       status: activeStatus,
       roleSummary:
         'Klucze Ed25519/Noise_IKpsk2 i macierze routingu między rdzeniem, vLLM, bazami oraz flotą Lucy_01.',
+    },
+    {
+      id: 'db-operator-vault-v3',
+      name: 'OperatorVault DB v3.0.0 · Projekty, Pomysły, OS, Notatki i Zdjęcia',
+      engine: 'Local Encrypted JSON + Media Store (Zero-Cloud / Offline-First)',
+      recordsIndexed: 'Skarbiec Operatora (Mateusz Mitek · lokalny)',
+      vectorDimensions: 4096,
+      latencyMs: isOffline ? 0 : 0.02,
+      status: ragStatus,
+      roleSummary:
+        'Prywatne archiwum operatora zintegrowane z czatem Nikoli i terminalem: projekty, pomysły, autorskie systemy OS, notatki (w tym import Google Takeout) oraz galeria zdjęć.',
     },
   ];
 }
@@ -184,11 +195,11 @@ export function createDefaultShadowSiState(
   const metrics = computeDynamicMetrics(procurements);
 
   return {
-    edition: 'Linux Shadow SI v2.0.0',
-    codename: 'SPACETIME_POINT_SINGULARITY_OMNIPRESENT',
-    migratedFromVersion: 'SI-1.0.0',
+    edition: 'Linux Shadow SI v3.0.0',
+    codename: 'OMNIPOINT_NEXUS_OPERATOR_VAULT',
+    migratedFromVersion: 'SI-3.0.0',
     migrationStatus: 'DEPLOYED_APEX_SI',
-    modelArchitecture: 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN (MoE 16x25B)',
+    modelArchitecture: 'Lucy01-Shadow-SI-v3.0.0-Omnipoint-Nexus-405B-PL-EN (MoE 16x25B)',
     reasoningIndexPct: metrics.reasoningIndexPct,
     ragContextTokens: metrics.ragContextTokens,
     knowledgeGraphNodes: metrics.knowledgeGraphNodes,
@@ -254,9 +265,9 @@ export function runShadowSiMigration(
 
   return {
     ...base,
-    edition: 'Linux Shadow SI v2.0.0',
-    codename: 'SPACETIME_POINT_SINGULARITY_OMNIPRESENT',
-    migratedFromVersion: 'SI-1.0.0',
+    edition: 'Linux Shadow SI v3.0.0',
+    codename: 'OMNIPOINT_NEXUS_OPERATOR_VAULT',
+    migratedFromVersion: 'SI-3.0.0',
     migrationStatus: isOffline ? 'OFFLINE' : 'DEPLOYED_APEX_SI',
     reasoningIndexPct: metrics.reasoningIndexPct,
     ragContextTokens: metrics.ragContextTokens,
@@ -279,9 +290,9 @@ export function syncShadowSiIsolation(
     existing || createDefaultShadowSiState(vessels, sensorObjectsCount, nowIso, fleetOnly);
   return {
     ...base,
-    edition: 'Linux Shadow SI v2.0.0',
-    codename: 'SPACETIME_POINT_SINGULARITY_OMNIPRESENT',
-    migratedFromVersion: 'SI-1.0.0',
+    edition: 'Linux Shadow SI v3.0.0',
+    codename: 'OMNIPOINT_NEXUS_OPERATOR_VAULT',
+    migratedFromVersion: 'SI-3.0.0',
     migrationStatus: allDisconnected ? 'OFFLINE' : 'DEPLOYED_APEX_SI',
     lastMigratedAt: nowIso,
     databases: buildDatabases(vessels.length, sensorObjectsCount, allDisconnected, fleetOnly),

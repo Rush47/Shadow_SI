@@ -17,15 +17,15 @@
 4. UI pobiera odświeżony stan i renderuje terminal, czat i wizualizację.
 5. Zadania Nikoli przechodzą przez `POST /api/nikola/tasks` i pozostają widoczne w historii.
 
-## Őznaczenie danych
+## Oznaczenie danych
 
 - Dane pochodzące z konfiguracji aplikacji muszą być oznaczane jako konfiguracyjne lub symulowane.
 - Nie należy prezentować telemetrii aplikacji jako pomiaru realnego hosta bez implementacji źródła danych.
 - Wynik `/root` to sukces tylko po rozpoznaniu i zastosowaniu odpowiedniej operacji aplikacji.
-- Brak mostu `NIKOLA_AGENT_API_URL` oznacza BLOCKED, nie sukces wykonania zmian.
+- Subagent Nikola posiada wbudowany most wykonawczy do wprowadzania zmian w projekcie w AI Studio (`CONNECTED_AI_STUDIO`). W przypadku konfiguracji zewnętrznej runnera opcjonalnie wykorzystywany jest `NIKOLA_AGENT_API_URL`.
 
-## Integracje zewnętrzne
+## Integracje i mosty wykonawcze
 
-- Unreal Engine: Pixel Streaming przez `UNREAL_PIXEL_STREAMING_URL`.
-- Fallback renderowania: Three.js.
-- Subagent: zewnętrzny, zaufany runtime przez `NIKOLA_AGENT_API_URL`.
+- Unreal Engine: Pixel Streaming przez `UNREAL_PIXEL_STREAMING_URL` z fallbackiem Three.js.
+- Subagent Nikola: dedykowany most wykonawczy do projektu w AI Studio (`AI_STUDIO_PROJECT_BRIDGE`) oraz opcjonalny zewnętrzny runtime przez `NIKOLA_AGENT_API_URL`.
+

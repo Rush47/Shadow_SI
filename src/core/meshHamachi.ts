@@ -70,7 +70,7 @@ function createVersionProfiles(peerCount: number): HamachiVersionProfile[] {
       cipherSuite: 'AES-256-GCM + TLS 1.3 Mesh Control',
       enabled: true,
       compatiblePeers: peerCount,
-      roleSummary: 'Główna sieć wirtualna 25.240.0.0/16 spinająca Shadow SI v2.0.0 z Lucy_01 i całą flotą.',
+      roleSummary: 'Główna sieć wirtualna 25.240.0.0/16 spinająca Shadow SI v3.0.0 z Lucy_01 i całą flotą.',
     },
     {
       version: 'HAMACHI_3X_GATEWAY_HUB',
@@ -90,7 +90,7 @@ function createVersionProfiles(peerCount: number): HamachiVersionProfile[] {
       cipherSuite: 'Noise_IKpsk2 + OpenSSH 9.8 Ed25519 + MCP/2.0',
       enabled: true,
       compatiblePeers: peerCount,
-      roleSummary: 'Natywna warstwa kratowa zero-hop wbudowana w Shadow SI v2.0.0 dla całej infrastruktury.',
+      roleSummary: 'Natywna warstwa kratowa zero-hop wbudowana w Shadow SI v3.0.0 dla całej infrastruktury.',
     },
   ];
 }
@@ -122,7 +122,7 @@ function buildMeshPeers(
     {
       id: 'mesh-linux-shadow-core',
       callsign: 'SHADOW-CORE',
-      name: 'Rdzeń Shadow SI v2.0.0',
+      name: 'Rdzeń Shadow SI v3.0.0',
       scope: 'SYSTEM',
       octet: 1,
       latencyMs: 0.04,

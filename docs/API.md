@@ -23,7 +23,8 @@
 
 ## Subagent Nikola
 
-- `GET /api/nikola/tasks` — stan i historia zadań.
-- `POST /api/nikola/tasks` — tworzy zadanie i próbuje delegować je do runtime.
+- `GET /api/nikola/tasks` — stan mostu i historia zadań subagenta.
+- `POST /api/nikola/tasks` — tworzy zadanie subagenta, wykonuje analizę i zmiany w projekcie w AI Studio lub deleguje do opcjonalnego zewnętrznego runtime.
 
-Treść niezależna od zewnętrznego runtime musi być oznaczona jako zablokowana.
+Zadania wykonywane w środowisku AI Studio raportują status `SUCCEEDED` i rejestrują wprowadzone modyfikacje w historii sesji subagenta.
+

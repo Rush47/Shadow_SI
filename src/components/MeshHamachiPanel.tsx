@@ -571,7 +571,7 @@ export const MeshHamachiPanel: React.FC<MeshHamachiPanelProps> = ({
                 Macierz węzłów infrastruktury Mesh &amp; Hamachi ({filteredPeers.length}/{mesh.totalPeers})
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Pełna wielowarstwowa adresacja wszystkich komponentów Shadow SI v2.0.0 oraz floty Lucy_01.
+                Pełna wielowarstwowa adresacja wszystkich komponentów Shadow SI v3.0.0 oraz floty Lucy_01.
               </p>
             </div>
 

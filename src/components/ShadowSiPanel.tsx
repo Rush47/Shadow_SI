@@ -81,7 +81,7 @@ export const ShadowSiPanel: React.FC<ShadowSiPanelProps> = ({
               onClick={onMigrateSi}
               className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold font-mono text-xs transition-colors whitespace-nowrap cursor-pointer"
             >
-              {busy ? 'Migracja...' : 'Przeprowadź migrację baz do SI v2.0.0'}
+              {busy ? 'Migracja...' : 'Przeprowadź migrację baz do SI v3.0.0'}
             </button>
           </div>
         </div>

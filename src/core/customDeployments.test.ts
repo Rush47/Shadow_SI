@@ -20,7 +20,7 @@ function createFullSystemFixture(nowIso: string): ShadowSiSystemState {
   const sensorGrid = createDefaultSensorGrid(nowIso);
   const meshHamachi = createDefaultMeshHamachiState(vessels, nowIso, false);
   const base = {
-    osName: 'Linux Shadow SI v1.0.0',
+    osName: 'Linux Shadow SI v3.0.0',
     version: '7.0.0-SI',
     kernelVersion: '8.0.0-linux-shadow-v6-lucy01-rt',
     releaseInfo: {

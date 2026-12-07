@@ -76,7 +76,7 @@ function buildAllSelectableEntities(
       sector: 'Rdzeń Systemu · 25.240.0.1',
       status: isOffline ? 'OFFLINE' : 'AKTYWNY',
       ip: '25.240.0.1',
-      details: 'Jądro Linux Shadow SI v2.0.0 · 4 lokalne bazy danych + most SSH+MCP',
+      details: 'Jądro Linux Shadow SI v3.0.0 · 5 lokalnych baz danych (w tym Skarbiec) + most SSH+MCP',
       suggestedCommand: 'sysinfo',
       suggestedChatQuestion: 'Co dokładnie dzieje się teraz w całym systemie?',
     },
@@ -625,7 +625,7 @@ export const UnrealEngineViewport: React.FC<UnrealEngineViewportProps> = ({
         sector: 'Rdzeń Systemu · 25.240.0.1',
         status: offlineNow ? 'OFFLINE' : 'AKTYWNY',
         ip: '25.240.0.1',
-        details: 'Jądro Linux Shadow SI v2.0.0 · 4 bazy danych + most SSH+MCP',
+        details: 'Jądro Linux Shadow SI v3.0.0 · 5 baz danych (w tym Skarbiec) + most SSH+MCP',
         suggestedCommand: 'sysinfo',
         suggestedChatQuestion: 'Co dokładnie dzieje się teraz w całym systemie?',
       };

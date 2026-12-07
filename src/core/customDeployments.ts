@@ -126,7 +126,7 @@ export function parseDeployEntityDirective(rawCommand: string): ParsedEntityDepl
 
   const hasVllmSpec = /\bvllm\b|wbudowan\w*\s+w\s+ram|serwer\w*\s+vllm|najlepsz\w*\s+model/.test(norm);
   const vllmEmbeddedRamSpec = hasVllmSpec
-    ? 'Fizyczny Serwer vLLM · 512 GB ECC RAM (mlockall wbudowany w RAM) + 4× HBM3e NVLink (192 GB VRAM) · Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN @ 1680 tok/s'
+    ? 'Fizyczny Serwer vLLM · 512 GB ECC RAM (mlockall wbudowany w RAM) + 4× HBM3e NVLink (192 GB VRAM) · Lucy01-Shadow-SI-v3.0.0-Omnipoint-405B-PL-EN @ 1680 tok/s'
     : null;
 
   const sshMcpLinked = /\bssh\b|\bmcp\b|hybryd|podlacz/.test(norm) || true;

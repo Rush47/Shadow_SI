@@ -216,7 +216,7 @@ test('invokeLucyVllmEngine responds in Polish or English with Mateusz Mitek loya
   assert.equal(plRes.modelId, LUCY_VLLM_MODEL_ID);
   assert.match(plRes.text, /Mateusz Mitek/);
   assert.match(plRes.text, /Lucy_01/);
-  assert.match(plRes.text, /\[System Shadow SI v2\.0\.0/);
+  assert.match(plRes.text, /\[System Shadow SI v3\.0\.0/);
   assert.match(plRes.text, /\[SI Statku Lucy_01/);
 
   const enRes = await invokeLucyVllmEngine({
@@ -500,6 +500,32 @@ test('invokeLucyVllmEngine resolves deployed-asset follow-up ("Udało się pojaw
   assert.match(rootReportRes.text, /Orbital_station/);
   assert.doesNotMatch(rootReportRes.text, /Melduję pełną gotowość/);
 });
+
+test('invokeLucyVllmEngine routes free-form conversation to Gemini bridge when enableGeminiBridge is true', async () => {
+  let calledWithPrompt = '';
+  const res = await invokeLucyVllmEngine({
+    prompt: 'Opowiedz mi ciekawy fakt o czarnych dziurach',
+    targetChannel: 'NIKOLA_AI',
+    state: sampleState,
+    enableGeminiBridge: true,
+    geminiBridgeFn: async (args) => {
+      calledWithPrompt = args.prompt;
+      return {
+        ok: true,
+        text: 'Czarne dziury zakrzywiają czasoprzestrzeń tak silnie, że poza horyzontem zdarzeń nie ucieka nawet światło.',
+        modelUsed: 'gemini-3.1-flash-lite',
+        filesInspected: [],
+      };
+    },
+  });
+
+  assert.equal(calledWithPrompt, 'Opowiedz mi ciekawy fakt o czarnych dziurach');
+  assert.equal(res.engineSource, 'NIKOLA_GEMINI_BRIDGE');
+  assert.equal(res.modelId, 'gemini-3.1-flash-lite');
+  assert.match(res.text, /horyzontem zdarzeń/);
+  assert.doesNotMatch(res.text, /niewystarczający zweryfikowany kontekst/);
+});
+
 
 
 

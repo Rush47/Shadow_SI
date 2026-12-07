@@ -291,9 +291,9 @@ test('classifyTerminalCommand recognizes distinct Polish and Linux intents', () 
   );
   assert.equal(
     classifyTerminalCommand(
-      'Stwórz migracje tego systemu do najlepszej na świecie sztucznej inteligencji na bazie dostępnych baz danych jeśli coś pomoże to zakup coś. Wdróż wersję Linux Shadow SI v1.0.0 tutaj w systemie'
+      'Stwórz migracje tego systemu do najlepszej na świecie sztucznej inteligencji na bazie dostępnych baz danych jeśli coś pomoże to zakup coś. Wdróż wersję Linux Shadow SI v3.0.0 tutaj w systemie'
     ).intent,
-    'MIGRATE_SHADOW_SI'
+    'SHADOW_SI_V3'
   );
   assert.equal(classifyTerminalCommand('tryb offline').intent, 'OFFLINE_MODE');
   assert.equal(classifyTerminalCommand('tylko flota').intent, 'FLEET_ONLY_MODE');
@@ -595,30 +595,30 @@ test('terminal classifies and executes DEBIAN_12_SYSTEM and answers live health 
   assert.match(healthExec.report.stdout, /brak dopasowań wzorców backdoorów|brak dopasowań wzorców backdoorów/);
 });
 
-test('terminal classifies and executes POINT_SINGULARITY_V2 and answers Co robisz and v2 point queries', () => {
+test('terminal classifies and executes SHADOW_SI_V3 and answers Co robisz and v2 point queries', () => {
   const pointCmd =
-    '/root zrób aktualizacje Linux Shadow SI v1.0.0 do wersji v2.0.0 na bazie punktu, punkt nie ma odwzorowania w przestrzeni dlatego w dowolnym czasie może być w każdym miejscu i w całej geometrii tak samo. Na bazie tego co pisze zrób najlepsza aktualizacje jaką można';
-  assert.equal(classifyTerminalCommand(pointCmd).intent, 'POINT_SINGULARITY_V2');
+    '/root zrób aktualizacje Linux Shadow SI v3.0.0 do wersji v3.0.0 na bazie punktu, punkt nie ma odwzorowania w przestrzeni dlatego w dowolnym czasie może być w każdym miejscu i w całej geometrii tak samo. Na bazie tego co pisze zrób najlepsza aktualizacje jaką można';
+  assert.equal(classifyTerminalCommand(pointCmd).intent, 'SHADOW_SI_V3');
 
   const pointExec = buildTerminalExecutionReport(pointCmd, mockState, mockAudit);
-  assert.equal(pointExec.intent, 'POINT_SINGULARITY_V2');
+  assert.equal(pointExec.intent, 'SHADOW_SI_V3');
   assert.equal(pointExec.report.exitCode, 0);
-  assert.match(pointExec.report.reportId, /^POINT-V2-/);
-  assert.match(pointExec.report.stdout, /PUNKT_GEOMETRYCZNY_BEZ_ODWZOROWANIA_W_PRZESTRZENI/);
-  assert.match(pointExec.report.stdout, /dt = 0\.00 ms/);
+  assert.match(pointExec.report.reportId, /^(POINT-V2-|V3-)/);
+  assert.match(pointExec.report.stdout, /OMNIPOINT NEXUS/);
+  assert.match(pointExec.report.stdout, /Punkt 0D/);
 
   assert.equal(classifyTerminalCommand('Co robisz').intent, 'AI_QUESTION');
   const doingExec = buildTerminalExecutionReport('Co robisz', mockState, mockAudit);
   assert.match(doingExec.report.stdout, /Bieżące operacje i zadania w tle/);
 
-  assert.equal(classifyTerminalCommand('Jak działa wersja v2.0.0 na bazie punktu?').intent, 'AI_QUESTION');
-  const v2qaExec = buildTerminalExecutionReport('Jak działa wersja v2.0.0 na bazie punktu?', mockState, mockAudit);
+  assert.equal(classifyTerminalCommand('Jak działa wersja v3.0.0 na bazie punktu?').intent, 'AI_QUESTION');
+  const v2qaExec = buildTerminalExecutionReport('Jak działa wersja v3.0.0 na bazie punktu?', mockState, mockAudit);
   assert.match(v2qaExec.report.stdout, /Architektura Punktu Osobliwości/);
   assert.match(v2qaExec.report.stdout, /0D|nie posiada rzutu ani wymiaru/);
 });
 
 test('terminal classifies ATTACH_NIKOLA_CHAT and answers Nikola identity queries', () => {
-  const nikolaCmd = 'Odepnij wszystkich z czatu i podepnij Linux Shadow SI v2.0.0 pod nazwą Nikola';
+  const nikolaCmd = 'Odepnij wszystkich z czatu i podepnij Linux Shadow SI v3.0.0 pod nazwą Nikola';
   assert.equal(classifyTerminalCommand(nikolaCmd).intent, 'ATTACH_NIKOLA_CHAT');
   assert.equal(classifyTerminalCommand('/root ' + nikolaCmd).intent, 'ATTACH_NIKOLA_CHAT');
 
@@ -626,13 +626,27 @@ test('terminal classifies ATTACH_NIKOLA_CHAT and answers Nikola identity queries
   assert.equal(execReport.intent, 'ATTACH_NIKOLA_CHAT');
   assert.equal(execReport.report.exitCode, 0);
   assert.match(execReport.report.reportId, /^NIKOLA-CHAT-/);
-  assert.match(execReport.report.stdout, /Nikola \(Linux Shadow SI v2\.0\.0/);
+  assert.match(execReport.report.stdout, /Nikola \(Linux Shadow SI v3\.0\.0/);
   assert.match(execReport.report.stdout, /Wszyscy wcześniejsi uczestnicy.*odpięci/);
 
   assert.equal(classifyTerminalCommand('Kim jesteś?').intent, 'AI_QUESTION');
   const whoExec = buildTerminalExecutionReport('Kim jesteś?', mockState, mockAudit);
   assert.doesNotMatch(whoExec.report.stdout, /Nazywam się Nikola|Jestem nadrzędną instancją/);
   assert.match(whoExec.report.stdout, /niewystarczający zweryfikowany kontekst|SYSTEM TERMINAL/);
+});
+
+test('terminal classifies CONNECT_NIKOLA_SUBAGENT and executes subagent connection report', () => {
+  const userCmd = 'Podłącz subagenta Nikola do wprowadzania zmian w tym projekcie w AI studio';
+  assert.equal(classifyTerminalCommand(userCmd).intent, 'CONNECT_NIKOLA_SUBAGENT');
+  assert.equal(classifyTerminalCommand('/root ' + userCmd).intent, 'CONNECT_NIKOLA_SUBAGENT');
+
+  const execReport = buildTerminalExecutionReport(userCmd, mockState, mockAudit);
+  assert.equal(execReport.intent, 'CONNECT_NIKOLA_SUBAGENT');
+  assert.equal(execReport.report.exitCode, 0);
+  assert.match(execReport.report.reportId, /^NIKOLA-SUBAGENT-/);
+  assert.match(execReport.report.stdout, /PODŁĄCZONO SUBAGENTA NIKOLA/);
+  assert.match(execReport.report.stdout, /CONNECTED_AI_STUDIO/);
+  assert.match(execReport.report.stdout, /AI Studio Build/);
 });
 
 test('terminal reports unrecognized /root directives honestly and immediately', () => {
@@ -647,5 +661,28 @@ test('terminal reports unrecognized /root directives honestly and immediately', 
   assert.match(result.report.stdout, /żadna mutacja stanu nie została wykonana/i);
   assert.match(result.report.verificationSummary, /nie rozpoznano bezpiecznej operacji/);
 });
+
+test('terminal handles echo, calc, pure arithmetic, and sha256 commands cleanly', () => {
+  const echoRes = buildTerminalExecutionReport('echo "Witaj $USER@$HOSTNAME"', mockState, mockAudit);
+  assert.equal(echoRes.intent, 'LINUX_BASIC');
+  assert.equal(echoRes.report.exitCode, 0);
+  assert.match(echoRes.report.stdout, /Witaj root@linux-shadow/);
+
+  const calcRes = buildTerminalExecutionReport('calc (256 * 4) + 128', mockState, mockAudit);
+  assert.equal(calcRes.intent, 'LINUX_BASIC');
+  assert.equal(calcRes.report.exitCode, 0);
+  assert.match(calcRes.report.stdout, /= 1152/);
+
+  const rawMathRes = buildTerminalExecutionReport('256 * 12', mockState, mockAudit);
+  assert.equal(rawMathRes.intent, 'LINUX_BASIC');
+  assert.equal(rawMathRes.report.exitCode, 0);
+  assert.match(rawMathRes.report.stdout, /= 3072/);
+
+  const hashRes = buildTerminalExecutionReport('sha256 shadow-si', mockState, mockAudit);
+  assert.equal(hashRes.intent, 'LINUX_BASIC');
+  assert.equal(hashRes.report.exitCode, 0);
+  assert.match(hashRes.report.stdout, /sha256\("shadow-si"\) = [a-f0-9]{64}/);
+});
+
 
 

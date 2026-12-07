@@ -224,12 +224,21 @@ export interface NikolaAgentTask {
   sessionId?: string;
   result?: string;
   error?: string;
+  executionMode?: 'AI_STUDIO_PROJECT_BRIDGE' | 'EXTERNAL_RUNNER';
+  filesInspected?: string[];
+  filesModified?: string[];
 }
 
 export interface NikolaAgentState {
   displayName: 'Nikola';
   status: 'IDLE' | 'WORKING';
   tasks: NikolaAgentTask[];
+  bridgeStatus?: 'CONNECTED_AI_STUDIO' | 'DISCONNECTED';
+  bridgeMode?: 'AI_STUDIO_PROJECT_SUBAGENT';
+  bridgeLatencyMs?: number;
+  capabilities?: string[];
+  lastProjectActionAt?: string;
+  totalChangesApplied?: number;
 }
 
 export interface UnrealSpacetimeEngineState {
@@ -559,6 +568,45 @@ export interface PointSingularityState {
   manifesto: string;
 }
 
+export type OperatorVaultCategory =
+  | 'PROJECT'
+  | 'IDEA'
+  | 'OS_SYSTEM'
+  | 'NOTE'
+  | 'PHOTO';
+
+export interface OperatorVaultItem {
+  id: string;
+  category: OperatorVaultCategory;
+  title: string;
+  content: string;
+  tags: string[];
+  sourceLabel: string;
+  osMeta?: {
+    baseDistro?: string;
+    kernelOrArch?: string;
+    versionLabel?: string;
+  };
+  media?: {
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    url: string;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OperatorVaultState {
+  version: string;
+  ownerLabel: string;
+  googleAccountReference: string;
+  cloudSyncEnabled: boolean;
+  syncNotice: string;
+  lastUpdatedAt: string;
+  items: OperatorVaultItem[];
+}
+
 export interface ShadowSiSystemState {
   osName: string;
   version: string;
@@ -566,6 +614,7 @@ export interface ShadowSiSystemState {
   releaseInfo: SystemReleaseInfo;
   debianBase?: DebianSystemIntegrationState;
   pointSingularity?: PointSingularityState;
+  operatorVault?: OperatorVaultState;
   deployedAssets?: DeployedSystemAsset[];
   raidMirror?: RaidMirrorState;
   emergencyRecovery: EmergencyRecoveryState;

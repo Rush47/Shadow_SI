@@ -5,6 +5,7 @@ import type {
   HybridChatTarget,
   MeshHamachiTopology,
   NetworkIsolationMode,
+  OperatorVaultItem,
   SecurityAuditReport,
 } from './types/systemState';
 import { SolarSystemMap } from './components/SolarSystemMap';
@@ -12,8 +13,9 @@ import { MeshHamachiPanel } from './components/MeshHamachiPanel';
 import { ShadowSiPanel } from './components/ShadowSiPanel';
 import { TerminalModule } from './components/TerminalModule';
 import { ChatModule } from './components/ChatModule';
+import { OperatorVaultPanel } from './components/OperatorVaultPanel';
 
-type ActiveSection = 'console' | 'kernel' | 'ship' | 'mesh' | 'si' | 'chat' | 'security';
+type ActiveSection = 'console' | 'kernel' | 'ship' | 'mesh' | 'si' | 'vault' | 'chat' | 'security';
 
 export default function App() {
   const [state, setState] = useState<ShadowSiSystemState | null>(null);
@@ -23,8 +25,9 @@ export default function App() {
   const [activeSection, setActiveSection] = useState<ActiveSection>('console');
 
   const [isTermRunning, setIsTermRunning] = useState(false);
+  const [terminalError, setTerminalError] = useState<string | null>(null);
 
-  const [chatTarget, setChatTarget] = useState<HybridChatTarget>('HYBRID_BOTH');
+  const [chatTarget, setChatTarget] = useState<HybridChatTarget>('NIKOLA_AI');
   const [isChatSubmitting, setIsChatSubmitting] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
 
@@ -54,11 +57,11 @@ export default function App() {
   const fetchState = async () => {
     try {
       const res = await fetch('/api/state');
-      if (!res.ok) throw new Error('Nie udało się pobrać stanu jądra Shadow SI v2.0.0.');
+      if (!res.ok) throw new Error('Nie udało się pobrać stanu jądra Shadow SI v3.0.0.');
       const data = (await res.json()) as ShadowSiSystemState;
       setState(data);
-      if (data.chat?.attachedEntity === 'Nikola' && chatTarget !== 'NIKOLA_AI') {
-        setChatTarget('NIKOLA_AI');
+      if (data.chat?.attachedEntity === 'Nikola') {
+        setChatTarget((prev) => (prev !== 'NIKOLA_AI' ? 'NIKOLA_AI' : prev));
       }
       setError(null);
     } catch (err: unknown) {
@@ -91,6 +94,7 @@ export default function App() {
   const executeTerminalCommand = async (rawCmd: string) => {
     const cmd = rawCmd.trim();
     if (!cmd || isTermRunning) return;
+    setTerminalError(null);
     setIsTermRunning(true);
     try {
       const res = await fetch('/api/linux/terminal', {
@@ -116,9 +120,13 @@ export default function App() {
           setUePulseTargetId(latest.id);
         }
         setUePulseNonce((n) => n + 1);
+      } else {
+        const errBody = await res.json().catch(() => null);
+        setTerminalError(errBody?.error || `Błąd wykonania polecenia w terminalu (HTTP ${res.status}).`);
       }
     } catch (err) {
       console.error('Terminal command error:', err);
+      setTerminalError('Błąd połączenia z serwerem terminala Shadow SI.');
     } finally {
       setIsTermRunning(false);
     }
@@ -189,6 +197,12 @@ export default function App() {
       setChatError('Błąd połączenia podczas delegowania zadania do Nikoli.');
       return false;
     }
+  };
+
+  const handleAskNikolaAboutVaultItem = (item: OperatorVaultItem) => {
+    setActiveSection('chat');
+    const prompt = `Przeanalizuj mój wpis ze Skarbca Operatora v3.0.0 (${item.category}: "${item.title}") i zaproponuj konkretne rozwinięcie lub integrację w Linux Shadow SI v3.0.0.`;
+    void sendChatMessage(prompt);
   };
 
   const handleClearChatMessages = async () => {
@@ -461,7 +475,7 @@ export default function App() {
         const data = await res.json();
         setState(data.state);
         setActionNotice(
-          `Przeprowadzono pełną migrację 4/4 baz danych i wdrożono Linux Shadow SI v2.0.0 (indeks rozumowania: ${data.state.shadowSi?.reasoningIndexPct ?? 100.0}%).`
+          `Przeprowadzono pełną migrację ${data.state.shadowSi?.databases?.length ?? 5}/${data.state.shadowSi?.databases?.length ?? 5} baz danych i wdrożono Linux Shadow SI v3.0.0 (indeks rozumowania: ${data.state.shadowSi?.reasoningIndexPct ?? 100.0}%).`
         );
       }
     } finally {
@@ -483,7 +497,7 @@ export default function App() {
         setState(data.state);
         setActionNotice(
           data.acquiredCount > 0
-            ? `Zakupiono i wdrożono zasoby wspomagające SI v2.0.0 (${data.acquiredCount} pakietów · ${data.state.vllmEngine?.throughputTokensPerSec ?? 1680} tok/s na Lucy_01).`
+            ? `Zakupiono i wdrożono zasoby wspomagające SI v3.0.0 (${data.acquiredCount} pakietów · ${data.state.vllmEngine?.throughputTokensPerSec ?? 1920} tok/s na Lucy_01).`
             : 'Wybrane zasoby są już wdrożone w klastrze Lucy_01.'
         );
       }
@@ -568,7 +582,7 @@ export default function App() {
       <div className="min-h-screen bg-[#070a12] text-slate-100 flex flex-col items-center justify-center p-6 font-mono">
         <div className="w-10 h-10 rounded-full border-2 border-cyan-500 border-t-transparent animate-spin mb-4" />
         <div className="text-cyan-400 font-semibold tracking-wider text-sm">
-          Ładowanie jądra Shadow SI v2.0.0 (Lucy_01 · Sensory SSH+MCP)...
+          Ładowanie jądra Shadow SI v3.0.0 (Lucy_01 · Sensory SSH+MCP · Skarbiec)...
         </div>
       </div>
     );
@@ -613,7 +627,7 @@ export default function App() {
       <header className="bg-[#0f131d] border-b border-slate-800 sticky top-0 z-30 px-4 xl:px-5 py-3">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5">
           <span className="font-bold tracking-tight text-slate-100 font-display text-[15px] whitespace-nowrap shrink-0">
-            {state.osName || 'Linux Shadow SI v2.0.0'}
+            {state.osName || 'Linux Shadow SI v3.0.0'}
           </span>
 
           {/* Wide desktop inline nav (>= 1280px) */}
@@ -628,6 +642,7 @@ export default function App() {
                 { id: 'ship', label: 'Flota Lucy_01' },
                 { id: 'mesh', label: 'Mesh & Hamachi' },
                 { id: 'si', label: 'Shadow SI' },
+                { id: 'vault', label: 'Skarbiec v4' },
                 { id: 'chat', label: 'Czat AI' },
                 { id: 'security', label: 'Bezpieczeństwo' },
               ] as Array<{ id: ActiveSection; label: string }>
@@ -714,6 +729,7 @@ export default function App() {
               { id: 'ship', label: 'Flota Lucy_01' },
               { id: 'mesh', label: 'Mesh & Hamachi' },
               { id: 'si', label: 'Shadow SI' },
+              { id: 'vault', label: 'Skarbiec v4' },
               { id: 'chat', label: 'Czat AI' },
               { id: 'security', label: 'Bezpieczeństwo' },
             ] as Array<{ id: ActiveSection; label: string }>
@@ -816,6 +832,8 @@ export default function App() {
               <TerminalModule
                 state={state}
                 isTermRunning={isTermRunning}
+                terminalError={terminalError}
+                onDismissError={() => setTerminalError(null)}
                 onExecuteCommand={executeTerminalCommand}
                 lastPulseNonce={uePulseNonce}
                 lastPulseTargetId={uePulseTargetId}
@@ -850,14 +868,29 @@ export default function App() {
                       tone: 'text-slate-200',
                     },
                     {
-                      label: 'Bazy Shadow SI v2.0.0 i pamięć HBM3e',
+                      label: 'Bazy Shadow SI v3.0.0 i pamięć HBM3e',
                       cmd: 'bazy',
                       tone: 'text-cyan-300',
+                    },
+                    {
+                      label: `Skarbiec Operatora v4 (${state.operatorVault?.items.length ?? 0} wpisów)`,
+                      cmd: 'vault',
+                      tone: 'text-emerald-300',
                     },
                     {
                       label: `Sieć Mesh & Hamachi (${state.meshHamachi?.totalPeers ?? 12} węzłów)`,
                       cmd: 'mesh',
                       tone: 'text-sky-300',
+                    },
+                    {
+                      label: 'Pliki projektu w AI Studio (ls src)',
+                      cmd: 'ls src',
+                      tone: 'text-emerald-300',
+                    },
+                    {
+                      label: 'Status subagenta Nikola (nikola status)',
+                      cmd: 'nikola status',
+                      tone: 'text-cyan-300',
                     },
                     {
                       label: 'Ostatnie logi jądra (journalctl)',
@@ -1040,13 +1073,25 @@ export default function App() {
                       >
                         {state.allDisconnected || state.shadowSi.migrationStatus === 'OFFLINE'
                           ? 'OFFLINE'
-                          : `${state.shadowSi.databases.length}/4 bazy · ${state.shadowSi.reasoningIndexPct}% APEX`}
+                          : `${state.shadowSi.databases.length}/${state.shadowSi.databases.length} baz · ${state.shadowSi.reasoningIndexPct}% APEX`}
                       </button>
                     </div>
                   )}
+                  <div className="flex justify-between border-b border-slate-800 pb-1.5">
+                    <span className="text-slate-400">Skarbiec Operatora v4</span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('vault')}
+                      className="font-semibold text-emerald-300 hover:underline cursor-pointer"
+                    >
+                      {state.operatorVault?.items.length ?? 0} wpisów (Lokalnie)
+                    </button>
+                  </div>
                   {state.pointSingularity?.enabled && (
                     <div className="flex justify-between border-b border-slate-800 pb-1.5">
-                      <span className="text-slate-400">Punkt Geometrii v2.0.0</span>
+                      <span className="text-slate-400">
+                        Punkt Geometrii v{state.pointSingularity.version || '3.0.0'}
+                      </span>
                       <span className="text-cyan-300 font-semibold">
                         0D · dt = 0.00 ms (100% APEX)
                       </span>
@@ -1116,15 +1161,15 @@ export default function App() {
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-4">
                 <div>
                   <h1 className="text-lg font-bold text-slate-100">
-                    Architektura jądra Shadow SI v2.0.0 i klastra vLLM RAM
+                    Architektura jądra Shadow SI v3.0.0 i klastra vLLM RAM
                   </h1>
                   <p className="text-xs text-slate-400 mt-1">
-                    {state.kernelVersion} · Wydanie: {state.releaseInfo?.codename || 'SOLAR_SENSORY_MESH'} · Reaktor: {state.ship.reactorOutputGw} GW · Kadłub: {state.ship.hullIntegrityPct}%
+                    {state.kernelVersion} · Wydanie: {state.releaseInfo?.codename || 'OMNIPOINT_NEXUS_OPERATOR_VAULT'} · Reaktor: {state.ship.reactorOutputGw} GW · Kadłub: {state.ship.hullIntegrityPct}%
                   </p>
                 </div>
               </div>
 
-              {/* Shadow SI v2.0.0 Release Highlights */}
+              {/* Shadow SI v3.0.0 Release Highlights */}
               {state.releaseInfo && (
                 <div className="bg-[#0d1726] border border-cyan-500/30 rounded-xl p-4 space-y-2 font-mono text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1216,7 +1261,7 @@ export default function App() {
                     <span className="text-slate-400">Fallback vLLM (Failover): </span>
                     <span className={state.vllmEngine.fallbackHost ? 'text-emerald-300 font-semibold' : 'text-amber-300 font-semibold'}>
                       {state.vllmEngine.fallbackHost
-                        ? `${state.vllmEngine.fallbackHost} — ${state.vllmEngine.fallbackModelId || 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN'} (${state.vllmEngine.fallbackEndpoint}) · < ${state.vllmEngine.failoverLatencyMs ?? 0.06} ms`
+                        ? `${state.vllmEngine.fallbackHost} — ${state.vllmEngine.fallbackModelId || 'Lucy01-Shadow-SI-v3.0.0-Omnipoint-405B-PL-EN'} (${state.vllmEngine.fallbackEndpoint}) · < ${state.vllmEngine.failoverLatencyMs ?? 0.06} ms`
                         : 'Nieaktywny — ustaw Lucy_01 jako zapasowy serwer modelu Orbital_station'}
                     </span>
                   </div>
@@ -1984,6 +2029,15 @@ export default function App() {
             onMigrateSi={handleMigrateShadowSi}
             onProcureModule={handleProcureSiModule}
           />
+        )}
+        {activeSection === 'vault' && (
+          <div className="lg:col-span-12">
+            <OperatorVaultPanel
+              vault={state.operatorVault}
+              onVaultStateChange={fetchState}
+              onAskNikolaAboutItem={handleAskNikolaAboutVaultItem}
+            />
+          </div>
         )}
       </main>
     </div>

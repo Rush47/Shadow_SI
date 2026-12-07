@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { ShadowSiSystemState } from '../types/systemState';
 import {
   UnrealEngineViewport,
@@ -8,6 +8,8 @@ import {
 interface TerminalModuleProps {
   state: ShadowSiSystemState;
   isTermRunning: boolean;
+  terminalError?: string | null;
+  onDismissError?: () => void;
   onExecuteCommand: (rawCmd: string) => Promise<void>;
   lastPulseNonce: number;
   lastPulseTargetId: string | null;
@@ -17,6 +19,8 @@ interface TerminalModuleProps {
 export const TerminalModule: React.FC<TerminalModuleProps> = ({
   state,
   isTermRunning,
+  terminalError,
+  onDismissError,
   onExecuteCommand,
   lastPulseNonce,
   lastPulseTargetId,
@@ -29,8 +33,27 @@ export const TerminalModule: React.FC<TerminalModuleProps> = ({
   const [localPulseNonce, setLocalPulseNonce] = useState(0);
   const [localPulseTargetId, setLocalPulseTargetId] = useState<string | null>(null);
   const [localFocusTargetId, setLocalFocusTargetId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const outputRef = useRef<HTMLDivElement | null>(null);
 
   const deployedAssets = state.deployedAssets || [];
+
+  const scrollToLatest = () => {
+    const el = outputRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  };
+
+  const handleCopyOutput = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard?.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1500);
+    } catch {
+      // Clipboard API may be unavailable in restricted frames
+    }
+  };
 
   const handleRunCommand = async (rawCmd: string) => {
     const trimmed = rawCmd.trim();
@@ -72,11 +95,11 @@ export const TerminalModule: React.FC<TerminalModuleProps> = ({
   return (
     <div className="flex flex-col gap-6">
       {/* Interactive Wizualizacja Three.js Console Window */}
-      <div className="bg-[#0f131d] border border-slate-800 rounded-xl flex flex-col h-[520px] overflow-hidden">
+      <div className="bg-[#0f131d] border border-slate-800 rounded-xl flex flex-col h-[540px] overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-[#141a28] border-b border-slate-800">
           <div className="flex items-center gap-3 min-w-0">
             <span className="font-mono text-xs font-bold text-cyan-400 shrink-0">
-              Three.js TERMINAL
+              SHADOW TERMINAL · AI SHELL
             </span>
             <span className="font-mono text-xs font-semibold text-slate-200 truncate">
               {state.linux.currentUser}@{state.linux.hostname}:{state.linux.workingDirectory}
@@ -86,6 +109,15 @@ export const TerminalModule: React.FC<TerminalModuleProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-3 shrink-0">
+            {state.linux.terminalHistory.length > 0 && (
+              <button
+                type="button"
+                onClick={scrollToLatest}
+                className="text-xs font-mono text-emerald-300 hover:text-emerald-200 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                Najnowsze ↓
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onExecuteCommand('sysinfo')}
@@ -145,43 +177,86 @@ export const TerminalModule: React.FC<TerminalModuleProps> = ({
 
         {/* Terminal Manual-Scroll Output Area (STRICTLY NO AUTO-SCROLL) */}
         <div
+          ref={outputRef}
           data-testid="terminal-output-log"
           className="flex-1 p-4 font-mono text-xs overflow-y-auto space-y-3 bg-[#080b12]"
         >
           {state.linux.terminalHistory.length === 0 ? (
             <div className="text-slate-400 leading-relaxed space-y-2">
               <p>
-                Interaktywny Terminal <span className="text-cyan-300 font-semibold">{state.osName}</span> — wizualizacja 3D: <span className="text-sky-300 font-semibold">Three.js (stany i telemetria symulowane)</span>.
+                Interaktywny Terminal <span className="text-cyan-300 font-semibold">{state.osName}</span> — aktywny interpreter <span className="text-emerald-300 font-semibold">Nikola AI Shell</span> (obsługuje dowolne polecenie, komendy Linux, pliki projektu i dyrektywy <span className="text-amber-300">/root</span>).
               </p>
               <p className="text-slate-500">
-                Kliknij dowolny obiekt w scenie 3D poniżej albo wpisz komendę (`sysinfo`, `flota`, `obiekty`, `mesh`, `ping &lt;cel&gt;`, `help`), pytanie opisowe lub dyrektywę `/root Stwórz ... Nazwij ją: &lt;Nazwa&gt;`.
+                Przykłady: `sysinfo`, `ls src`, `cat package.json`, `grep invokeLucy`, `echo test`, `256 * 12`, `nikola status`, `help` albo dowolne pytanie/zadanie po polsku lub angielsku.
               </p>
             </div>
           ) : (
-            state.linux.terminalHistory.map((item) => (
-              <div key={item.id} className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-slate-400">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-emerald-400 font-bold shrink-0">
-                      {state.linux.currentUser}@{state.linux.hostname}:~#
-                    </span>
-                    <span className="text-slate-100 font-semibold break-all">
-                      {item.command}
-                    </span>
+            state.linux.terminalHistory.map((item) => {
+              const exitCode = item.rootReport?.exitCode ?? 0;
+              return (
+                <div key={item.id} className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-slate-400">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-emerald-400 font-bold shrink-0">
+                        {state.linux.currentUser}@{state.linux.hostname}:~#
+                      </span>
+                      <span className="text-slate-100 font-semibold break-all">
+                        {item.command}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded border tabular-nums ${
+                          exitCode === 0
+                            ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                            : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                        }`}
+                      >
+                        EXIT {exitCode}
+                      </span>
+                      {item.rootReport && (
+                        <span className="text-[11px] text-cyan-400 tabular-nums hidden sm:inline">
+                          {item.rootReport.reportId}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyOutput(item.id, item.output)}
+                        className="text-[10px] text-slate-400 hover:text-cyan-300 cursor-pointer"
+                      >
+                        {copiedId === item.id ? 'Skopiowano' : 'Kopiuj'}
+                      </button>
+                    </div>
                   </div>
-                  {item.rootReport && (
-                    <span className="text-[11px] text-cyan-400 tabular-nums shrink-0">
-                      {item.rootReport.reportId}
-                    </span>
-                  )}
+                  <div className="text-slate-300 whitespace-pre-wrap break-words bg-[#0f131d] border border-slate-800/90 p-3 rounded-lg leading-relaxed">
+                    {item.output}
+                  </div>
                 </div>
-                <div className="text-slate-300 whitespace-pre-wrap bg-[#0f131d] border border-slate-800/90 p-3 rounded-lg leading-relaxed">
-                  {item.output}
-                </div>
-              </div>
-            ))
+              );
+            })
+          )}
+          {isTermRunning && (
+            <div className="flex items-center gap-2 text-cyan-300 bg-[#0f131d] border border-cyan-500/30 rounded-lg px-3 py-2.5">
+              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+              <span>Nikola wykonuje polecenie w terminalu...</span>
+            </div>
           )}
         </div>
+
+        {terminalError && (
+          <div className="px-4 py-2 bg-rose-950/75 border-t border-rose-500/40 text-xs font-mono text-rose-200 flex items-center justify-between gap-2">
+            <span>{terminalError}</span>
+            {onDismissError && (
+              <button
+                type="button"
+                onClick={onDismissError}
+                className="text-rose-300 hover:text-white cursor-pointer shrink-0"
+              >
+                Zamknij
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Terminal Interactive Input + /root Toggle */}
         <form
@@ -237,8 +312,8 @@ export const TerminalModule: React.FC<TerminalModuleProps> = ({
             }}
             placeholder={
               rootModeActive
-                ? 'Wpisz dyrektywę /root (np. Stwórz stację kosmiczną ... Nazwij ją: Orbital_station)...'
-                : 'Wpisz komendę (sysinfo, flota, obiekty, mesh, help), pytanie lub /root ...'
+                ? 'Wpisz dowolną dyrektywę /root (systemową, analizę AI lub wdrożenie)...'
+                : 'Wpisz dowolne polecenie (np. ls src, cat package.json, echo, 256*12, pytanie AI lub /root ...)'
             }
             className="flex-1 min-w-[200px] bg-[#080b12] border border-slate-800 rounded-lg px-3 py-2 font-mono text-xs text-slate-100 focus:outline-none focus:border-cyan-500 placeholder-slate-500"
           />

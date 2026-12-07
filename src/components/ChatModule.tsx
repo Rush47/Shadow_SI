@@ -8,7 +8,7 @@ import {
 
 const ChatAvatar: React.FC<{ kind: 'operator' | 'ai'; label: string }> = ({ kind, label }) => (
   <div
-    className={`relative shrink-0 w-9 h-9 rounded-xl border flex items-center justify-center font-display font-bold text-sm ${
+    className={`relative shrink-0 w-9 h-9 rounded-xl border hidden sm:flex items-center justify-center font-display font-bold text-sm ${
       kind === 'operator'
         ? 'bg-cyan-400/15 border-cyan-300/50 text-cyan-200'
         : 'bg-emerald-400/15 border-emerald-300/50 text-emerald-200'
@@ -23,54 +23,6 @@ const ChatAvatar: React.FC<{ kind: 'operator' | 'ai'; label: string }> = ({ kind
     />
   </div>
 );
-
-const MetricBar: React.FC<{ label: string; value: number; tone?: 'cyan' | 'emerald' | 'amber' }> = ({
-  label,
-  value,
-  tone = 'cyan',
-}) => {
-  const tones = {
-    cyan: 'bg-cyan-400',
-    emerald: 'bg-emerald-400',
-    amber: 'bg-amber-400',
-  };
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-[10px] font-mono">
-        <span className="text-slate-400">{label}</span>
-        <span className="text-slate-200">{value.toFixed(value < 10 ? 1 : 0)}%</span>
-      </div>
-      <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-        <div
-          className={`h-full rounded-full ${tones[tone]} transition-[width] duration-500`}
-          style={{ width: `${Math.max(0, Math.min(100, value))}%` }}
-        />
-      </div>
-    </div>
-  );
-};
-
-const TelemetrySparkline: React.FC<{
-  values: number[];
-  color?: string;
-}> = ({ values, color = '#22d3ee' }) => {
-  if (values.length < 2) return null;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const range = max - min || 1;
-  const points = values
-    .map((value, index) => {
-      const x = (index / (values.length - 1)) * 120;
-      const y = 28 - ((value - min) / range) * 24;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-  return (
-    <svg viewBox="0 0 120 30" className="w-full h-8" role="img" aria-label="Wykres telemetrii">
-      <polyline points={points} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />
-    </svg>
-  );
-};
 
 interface ChatModuleProps {
   state: ShadowSiSystemState;
@@ -105,11 +57,31 @@ export const ChatModule: React.FC<ChatModuleProps> = ({
   const [isDelegatingTask, setIsDelegatingTask] = useState(false);
   const [rootModeActive, setRootModeActive] = useState(false);
   const [show3DStage, setShow3DStage] = useState(true);
+  const [subagentPanelExpanded, setSubagentPanelExpanded] = useState(false);
   const [selectedEntity, setSelectedEntity] = useState<UnrealEntitySelection | null>(null);
   const [localPulseNonce, setLocalPulseNonce] = useState(0);
   const [localPulseTargetId, setLocalPulseTargetId] = useState<string | null>(null);
   const [localFocusTargetId, setLocalFocusTargetId] = useState<string | null>(null);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const chatInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const chatLogRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollChatToLatest = () => {
+    const el = chatLogRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  };
+
+  const handleCopyMessage = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard?.writeText(text);
+      setCopiedMsgId(id);
+      setTimeout(() => setCopiedMsgId((prev) => (prev === id ? null : prev)), 1500);
+    } catch {
+      // Clipboard API may be restricted
+    }
+  };
 
   const deployedAssets = state.deployedAssets || [];
 
@@ -118,8 +90,12 @@ export const ChatModule: React.FC<ChatModuleProps> = ({
     Boolean(state.chat.soleParticipantActive) ||
     Boolean(state.chat.channelName?.includes('Nikola'));
 
+  const isNikolaSubagentConnected =
+    state.nikolaAgent?.bridgeStatus === 'CONNECTED_AI_STUDIO' ||
+    state.nikolaAgent?.bridgeMode === 'AI_STUDIO_PROJECT_SUBAGENT';
+
   const chatTargetOptions: Array<{ id: HybridChatTarget; label: string }> = [
-    { id: 'NIKOLA_AI', label: 'Nikola · Shadow SI v2.0.0' },
+    { id: 'NIKOLA_AI', label: 'Nikola · Shadow SI v3.0.0' },
   ];
 
   const handleDispatchPrompt = async (rawPrompt: string, clearComposer = false) => {
@@ -187,15 +163,6 @@ export const ChatModule: React.FC<ChatModuleProps> = ({
           'Czym różni się Tryb Offline od Tylko Flota?',
         ];
 
-  const telemetrySamples = state.telemetryHistory.slice(-14);
-  const fpsValues = telemetrySamples.map((sample) => sample.unrealFps);
-  const neuralValues = telemetrySamples.map((sample) => sample.neuralTops);
-  const reasoningPct = state.shadowSi?.reasoningIndexPct ?? 100;
-  const activeFleet = state.fleet.vessels.filter((v) => v.status !== 'ROZŁĄCZONY').length;
-  const fleetPct = state.fleet.totalVessels > 0
-    ? (activeFleet / state.fleet.totalVessels) * 100
-    : 0;
-
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* LEFT INTERACTIVE UNREAL ENGINE 5.5 3D STAGE */}
@@ -205,7 +172,7 @@ export const ChatModule: React.FC<ChatModuleProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="text-xs font-mono font-bold text-cyan-400">
-                  UNREAL ENGINE 5.5 · SCENA CZATU 3D
+                  WIZUALIZACJA THREE.JS · SCENA CZATU 3D
                 </div>
                 <div className="text-[11px] text-slate-400 font-mono mt-0.5 tabular-nums">
                   {state.fleet.vessels.length} jedn. floty · {deployedAssets.length}{' '}
@@ -320,17 +287,17 @@ export const ChatModule: React.FC<ChatModuleProps> = ({
 
       {/* RIGHT INTERACTIVE CHAT AI STREAM */}
       <div className={show3DStage ? 'lg:col-span-7' : 'lg:col-span-12'}>
-        <div className="bg-[#0f131d] border border-slate-800 rounded-xl flex flex-col h-[700px] overflow-hidden">
-          <div className="px-5 py-4 bg-[#141a28] border-b border-slate-800 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2.5 flex-wrap min-w-0">
-                    <h1 className="font-bold text-slate-100 text-base">
+        <div className="bg-[#0f131d] border border-slate-800 rounded-xl flex flex-col min-h-[640px] h-[calc(100vh-140px)] max-h-[840px] overflow-hidden">
+          <div className="px-3.5 sm:px-5 py-3 bg-[#141a28] border-b border-slate-800 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap min-w-0">
+                    <h1 className="font-bold text-slate-100 text-sm sm:text-base">
                       {state.chat.channelName}
                     </h1>
                     {isNikolaAttached && (
                       <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 font-mono text-[11px] flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                        Nikola (Jedyna SI · dt = 0.00 ms)
+                        Nikola · Subagent AI Studio
                       </span>
                     )}
                     {!show3DStage && (
@@ -344,8 +311,8 @@ export const ChatModule: React.FC<ChatModuleProps> = ({
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <div className="flex items-center gap-1 bg-[#0b0f18] border border-slate-700 rounded-lg p-1 font-mono text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 max-w-full">
+                    <div className="flex items-center gap-1 bg-[#0b0f18] border border-slate-700 rounded-lg p-1 font-mono text-[11px] max-w-full">
                       {chatTargetOptions.map((opt) => (
                         <button
                           key={opt.id}
@@ -366,124 +333,137 @@ export const ChatModule: React.FC<ChatModuleProps> = ({
                         </span>
                       )}
                     </div>
+                    {state.chat.messages.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={scrollChatToLatest}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#1a1f2e] hover:bg-emerald-500/20 border border-slate-700 hover:border-emerald-500/40 text-xs font-mono text-emerald-300 transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        Najnowsze ↓
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={onClearMessages}
-                      className="px-3 py-1.5 rounded-lg bg-[#1a1f2e] hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/50 text-xs font-mono text-slate-200 hover:text-rose-200 transition-colors whitespace-nowrap cursor-pointer"
+                      className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#1a1f2e] hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/50 text-xs font-mono text-slate-200 hover:text-rose-200 transition-colors whitespace-nowrap cursor-pointer"
                     >
                       Wyczyść wiadomości
                     </button>
                   </div>
                 </div>
 
-            <div className="text-[11px] text-slate-400 font-mono flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-2 border-t border-slate-800/70 tabular-nums leading-relaxed">
+            <div className="text-[11px] text-slate-400 font-mono flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-2 border-t border-slate-800/70 tabular-nums leading-relaxed">
               <span>
-                Tożsamość: <span className="text-emerald-300">Nikola · Shadow SI v2.0.0</span>
+                Tożsamość: <span className="text-emerald-300">Nikola · Shadow SI v3.0.0</span>
               </span>
               <span aria-hidden="true">·</span>
-              <span>Języki: PL / EN</span>
+              <span className="text-cyan-300">Swobodny Czat AI: Aktywny</span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span className="hidden sm:inline">Języki: PL / EN</span>
               <span aria-hidden="true">·</span>
               <span>Operator: {state.vllmEngine.authorizedOperator || 'Mateusz Mitek'}</span>
-              <span aria-hidden="true">·</span>
-              <span>Latencja: {state.chat.pingMs} ms</span>
-            </div>
-          </div>
-
-          {/* Live AI telemetry and formula library */}
-          <div className="px-4 py-3 bg-[#0c111b] border-b border-slate-800">
-            <div className="grid grid-cols-2 xl:grid-cols-4 gap-2">
-              <button
-                type="button"
-                onClick={() => handleDispatchPrompt('Podaj pełny raport o mocach obliczeniowych i pamięci SI')}
-                className="text-left rounded-lg border border-cyan-500/20 bg-cyan-500/[0.04] p-2.5 hover:border-cyan-400/50 transition-colors"
-              >
-                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                  <span>INFERENCJA · SYMULACJA</span>
-                  <span className="text-cyan-300">{state.vllmEngine.throughputTokensPerSec} tok/s</span>
-                </div>
-                <TelemetrySparkline values={neuralValues} />
-                <div className="mt-1 text-[10px] font-mono text-slate-300">
-                  RAM {state.vllmEngine.ramPinnedGb} GB · VRAM {state.vllmEngine.vramPinnedGb} GB
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleDispatchPrompt('Co dokładnie dzieje się teraz w całym systemie i we flocie?')}
-                className="text-left rounded-lg border border-emerald-500/20 bg-emerald-500/[0.04] p-2.5 hover:border-emerald-400/50 transition-colors"
-              >
-                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                  <span>FLOTA / WIZUALIZACJA THREE.JS</span>
-                  <span className="text-emerald-300">{state.unrealEngine.fps} FPS</span>
-                </div>
-                <TelemetrySparkline values={fpsValues} color="#34d399" />
-                <div className="mt-1 text-[10px] font-mono text-slate-300">
-                  {activeFleet}/{state.fleet.totalVessels} aktywnych
-                </div>
-              </button>
-
-              <div className="rounded-lg border border-slate-700/80 bg-[#111827] p-2.5 space-y-2">
-                <MetricBar label="APEX rozumowanie" value={reasoningPct} tone="emerald" />
-                <MetricBar label="Gotowość floty" value={fleetPct} tone="cyan" />
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleDispatchPrompt('Wyjaśnij bazy danych Shadow SI i pamięć HBM3e')}
-                className="text-left rounded-lg border border-amber-500/20 bg-amber-500/[0.04] p-2.5 hover:border-amber-400/50 transition-colors"
-              >
-                <div className="text-[10px] font-mono text-slate-400">BIBLIOTEKA FORMUŁ</div>
-                <div className="mt-1.5 font-mono text-[11px] text-amber-200">
-                  Δt = τ<sub>SSH</sub> + τ<sub>MCP</sub> + ε
-                </div>
-                <div className="mt-1.5 text-[10px] font-mono text-slate-300">
-                  RAG: {(state.shadowSi?.ragContextTokens ?? 4194304).toLocaleString()} tok
-                </div>
-              </button>
             </div>
           </div>
 
           {/* Chat Message Stream (STRICTLY NO AUTO-SCROLL) */}
           <div
+            ref={chatLogRef}
             data-testid="chat-output-log"
-            className="flex-1 p-5 overflow-y-auto space-y-5 bg-[#080b12]"
+            className="flex-1 p-3.5 sm:p-5 overflow-y-auto space-y-4 sm:space-y-5 bg-[#080b12]"
           >
-            {(state.nikolaAgent?.tasks.length ?? 0) > 0 && (
-              <section className="rounded-xl border border-cyan-500/20 bg-[#0c111b] p-3 space-y-2" aria-label="Historia zadań Nikoli">
-                <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
-                  <span className="font-semibold text-slate-200">Zadania subagenta · Nikola</span>
-                  <span className={state.nikolaAgent?.status === 'WORKING' ? 'text-amber-300' : 'text-slate-400'}>
-                    {state.nikolaAgent?.status === 'WORKING' ? 'Nikola wprowadza zmiany' : 'Gotowa'}
-                  </span>
+            {isNikolaSubagentConnected && (
+              <section className="rounded-xl border border-emerald-500/30 bg-[#0c111b] px-3 py-2 space-y-2" aria-label="Status i zadania subagenta Nikola">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                    <span className="font-semibold text-slate-100">Subagent Nikola · AI Studio</span>
+                    <span className="text-[10px] text-emerald-300">
+                      CONNECTED_AI_STUDIO
+                    </span>
+                    {(state.nikolaAgent?.totalChangesApplied ?? 0) > 0 && (
+                      <span className="text-[10px] text-cyan-300">
+                        · edycje plików: {state.nikolaAgent?.totalChangesApplied}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <span className={state.nikolaAgent?.status === 'WORKING' ? 'text-amber-300 font-bold animate-pulse' : 'text-slate-400'}>
+                      {state.nikolaAgent?.status === 'WORKING' ? 'Wprowadza zmiany...' : 'Gotowa'}
+                    </span>
+                    {(state.nikolaAgent?.tasks.length ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        aria-expanded={subagentPanelExpanded}
+                        onClick={() => setSubagentPanelExpanded((prev) => !prev)}
+                        className="text-[11px] text-cyan-300 hover:text-cyan-200 underline underline-offset-2 cursor-pointer"
+                      >
+                        {subagentPanelExpanded
+                          ? 'Zwiń zadania'
+                          : `Zadania (${state.nikolaAgent?.tasks.length ?? 0})`}
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  {state.nikolaAgent?.tasks.slice(0, 5).map((task) => (
-                    <div key={task.id} className="rounded-lg border border-slate-800 bg-[#080b12] px-3 py-2 text-xs">
-                      <div className="flex flex-wrap justify-between gap-2">
-                        <span className="text-slate-200">{task.prompt}</span>
-                        <span className={
-                          task.status === 'RUNNING'
-                            ? 'text-amber-300'
-                            : task.status === 'SUCCEEDED'
-                              ? 'text-emerald-300'
-                              : 'text-rose-300'
-                        }>
-                          {task.status === 'RUNNING'
-                            ? 'Nikola wprowadza zmiany'
-                            : task.status === 'SUCCEEDED'
-                              ? 'Zakończono pomyślnie'
-                              : 'Zablokowano'}
-                        </span>
+
+                {((state.nikolaAgent?.tasks.length ?? 0) > 0 &&
+                  (subagentPanelExpanded || state.nikolaAgent?.status === 'WORKING')) && (
+                  <div className="space-y-2 pt-1">
+                    {state.nikolaAgent?.tasks.slice(0, subagentPanelExpanded ? 5 : 1).map((task) => (
+                      <div key={task.id} className="rounded-lg border border-slate-800 bg-[#080b12] px-3 py-2 text-xs">
+                        <div className="flex flex-wrap justify-between gap-2">
+                          <span className="text-slate-200 font-mono">{task.prompt}</span>
+                          <span className={
+                            task.status === 'RUNNING'
+                              ? 'text-amber-300 font-semibold'
+                              : task.status === 'SUCCEEDED'
+                                ? 'text-emerald-300 font-semibold'
+                                : 'text-rose-300'
+                          }>
+                            {task.status === 'RUNNING'
+                              ? 'Wprowadzanie zmian...'
+                              : task.status === 'SUCCEEDED'
+                                ? 'Zakończono pomyślnie'
+                                : 'Zablokowano'}
+                          </span>
+                        </div>
+                        {task.sessionId && (
+                          <div className="mt-1 font-mono text-[10px] text-slate-500">
+                            Sesja: {task.sessionId} {task.executionMode ? `· ${task.executionMode}` : ''}
+                          </div>
+                        )}
+                        {((task.filesModified && task.filesModified.length > 0) ||
+                          (task.filesInspected && task.filesInspected.length > 0)) && (
+                          <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono text-[10px]">
+                            {(task.filesModified || []).map((file) => (
+                              <span
+                                key={`mod-${file}`}
+                                className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300"
+                              >
+                                edytowano: {file}
+                              </span>
+                            ))}
+                            {(task.filesInspected || [])
+                              .filter((f) => !(task.filesModified || []).includes(f))
+                              .slice(0, 5)
+                              .map((file) => (
+                                <span
+                                  key={`read-${file}`}
+                                  className="px-1.5 py-0.5 rounded bg-slate-800/80 border border-slate-700 text-slate-300"
+                                >
+                                  odczyt: {file}
+                                </span>
+                              ))}
+                          </div>
+                        )}
+                        {(task.result || task.error) && (
+                          <p className="mt-1.5 whitespace-pre-wrap text-slate-300 text-[11px] leading-relaxed bg-[#0d121f] p-2 rounded border border-slate-800 max-h-36 overflow-y-auto">
+                            {task.result || task.error}
+                          </p>
+                        )}
                       </div>
-                      {task.sessionId && (
-                        <div className="mt-1 font-mono text-[10px] text-slate-500">Sesja: {task.sessionId}</div>
-                      )}
-                      {(task.result || task.error) && (
-                        <p className="mt-1 whitespace-pre-wrap text-slate-400">{task.result || task.error}</p>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </section>
             )}
             {state.chat.messages.length === 0 ? (
@@ -491,7 +471,7 @@ export const ChatModule: React.FC<ChatModuleProps> = ({
                 <div className="space-y-1.5">
                   <div className="text-base font-semibold text-slate-100">
                     {isNikolaAttached
-                      ? 'Dedykowany Czat SI · Nikola (Linux Shadow SI v2.0.0)'
+                      ? 'Dedykowany Czat SI · Nikola (Linux Shadow SI v3.0.0)'
                       : `Interaktywny Czat SI · Wizualizacja Three.js + ${state.osName}`}
                   </div>
                   <p className="text-xs text-slate-400 font-mono leading-relaxed">
@@ -534,9 +514,21 @@ export const ChatModule: React.FC<ChatModuleProps> = ({
                         </span>
                         <span aria-hidden="true">·</span>
                         <span>{new Date(msg.timestamp).toLocaleTimeString()}</span>
+                        {!isOperator && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyMessage(msg.id, msg.text)}
+                              className="text-[11px] text-slate-400 hover:text-cyan-300 cursor-pointer"
+                            >
+                              {copiedMsgId === msg.id ? 'Skopiowano' : 'Kopiuj'}
+                            </button>
+                          </>
+                        )}
                       </div>
                       <div
-                        className={`p-4 rounded-xl max-w-full min-w-0 overflow-hidden break-words ${
+                        className={`p-3 sm:p-4 rounded-xl max-w-full min-w-0 overflow-hidden break-words ${
                           isOperator
                             ? 'bg-cyan-500 text-slate-950 font-medium'
                             : 'bg-[#141a28] text-slate-100 border border-slate-800'
@@ -589,14 +581,14 @@ export const ChatModule: React.FC<ChatModuleProps> = ({
           )}
 
           {/* Quick Interactive Options */}
-          <div className="px-5 py-2.5 bg-[#141a28] border-t border-slate-800 flex flex-wrap items-center gap-2">
-            <span className="text-xs font-mono text-slate-400">Podpowiedzi:</span>
+          <div className="px-4 py-2 bg-[#141a28] border-t border-slate-800 flex items-center gap-2 overflow-x-auto sm:flex-wrap">
+            <span className="text-xs font-mono text-slate-400 shrink-0">Podpowiedzi:</span>
             {state.chat.interactiveOptions.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => handleDispatchPrompt(opt.commandPrompt)}
-                className="px-2.5 py-1 rounded-lg bg-[#0f131d] hover:bg-slate-800 border border-slate-700 text-xs font-mono text-cyan-300 transition-colors cursor-pointer"
+                className="px-2.5 py-1 rounded-lg bg-[#0f131d] hover:bg-slate-800 border border-slate-700 text-xs font-mono text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {opt.label}
               </button>
@@ -606,23 +598,10 @@ export const ChatModule: React.FC<ChatModuleProps> = ({
           {/* Interactive Composer + /root Mode */}
           <form
             onSubmit={handleFormSubmit}
-            className="flex items-end gap-2.5 p-4 bg-[#141a28] border-t border-slate-800"
+            className="flex flex-col sm:flex-row sm:items-end gap-2.5 p-3 sm:p-4 bg-[#141a28] border-t border-slate-800"
           >
-            <button
-              type="button"
-              aria-pressed={rootModeActive}
-              onClick={() => setRootModeActive((prev) => !prev)}
-              title="Włącz tryb dyrektyw /root bezpośrednio z czatu"
-              className={`px-3 py-3 rounded-xl border font-mono text-xs transition-colors cursor-pointer shrink-0 ${
-                rootModeActive
-                  ? 'bg-amber-400 border-amber-300 text-slate-950 font-bold'
-                  : 'bg-[#080b12] border-slate-700 text-slate-300 hover:border-amber-400/60'
-              }`}
-            >
-              /root
-            </button>
             <label htmlFor="chat-message-input" className="sr-only">
-              {'Wiadomość do Nikoli (Shadow SI v2.0.0)'}
+              {'Wiadomość do Nikoli (Shadow SI v3.0.0)'}
             </label>
             <textarea
               ref={chatInputRef}
@@ -638,27 +617,44 @@ export const ChatModule: React.FC<ChatModuleProps> = ({
               }}
               placeholder={
                 rootModeActive
-                  ? 'Wpisz rozkaz /root (Enter wysyła i aktualizuje scenę Three.js 3D)...'
-                  : 'Napisz do Nikoli · Shadow SI v2.0.0 (Enter wysyła, Shift+Enter nowa linia)...'
+                  ? 'Wpisz rozkaz /root (Enter wysyła)...'
+                  : 'Napisz dowolną wiadomość do Nikoli (Enter wysyła)...'
               }
-              className="flex-1 bg-[#080b12] border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-cyan-500 resize-none leading-relaxed placeholder-slate-500"
+              className="w-full sm:flex-1 bg-[#080b12] border border-slate-800 rounded-xl px-3.5 sm:px-4 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-cyan-500 resize-none leading-relaxed placeholder-slate-500"
             />
-            <button
-              type="submit"
-              disabled={isChatSubmitting || !chatInput.trim()}
-              className="px-6 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {isChatSubmitting ? 'Przetwarzanie...' : 'Wyślij'}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleDelegateTask()}
-              disabled={isChatSubmitting || isDelegatingTask || !chatInput.trim()}
-              className="px-4 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              title="Utwórz sesję subagenta Nikola i zleć jej zmiany w kodzie"
-            >
-              {isDelegatingTask ? 'Delegowanie...' : 'Zleć zmiany kodu'}
-            </button>
+            <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                aria-pressed={rootModeActive}
+                onClick={() => setRootModeActive((prev) => !prev)}
+                title="Włącz tryb dyrektyw /root bezpośrednio z czatu"
+                className={`px-3 py-2.5 sm:py-3 rounded-xl border font-mono text-xs transition-colors cursor-pointer shrink-0 ${
+                  rootModeActive
+                    ? 'bg-amber-400 border-amber-300 text-slate-950 font-bold'
+                    : 'bg-[#080b12] border-slate-700 text-slate-300 hover:border-amber-400/60'
+                }`}
+              >
+                /root
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={isChatSubmitting || !chatInput.trim()}
+                  className="px-5 sm:px-6 py-2.5 sm:py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {isChatSubmitting ? 'Przetwarzanie...' : 'Wyślij'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDelegateTask()}
+                  disabled={isChatSubmitting || isDelegatingTask || !chatInput.trim()}
+                  className="px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  title="Utwórz sesję subagenta Nikola i zleć jej zmiany w kodzie"
+                >
+                  {isDelegatingTask ? 'Delegowanie...' : 'Zleć zmiany kodu'}
+                </button>
+              </div>
+            </div>
           </form>
         </div>
       </div>

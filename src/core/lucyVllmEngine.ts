@@ -8,6 +8,7 @@ import {
   buildHonestGeneralFallback,
   normalizeQaText,
 } from './lucyKnowledgeQa';
+import { invokeNikolaFreeformChat } from './nikolaAiBridge';
 
 export type SupportedVllmLanguage = 'pl' | 'en';
 
@@ -17,6 +18,9 @@ export interface LucyVllmRequest {
   state: ShadowSiSystemState;
   rootReport?: RootExecutionReport;
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+  enableGeminiBridge?: boolean;
+  workspaceRoot?: string;
+  geminiBridgeFn?: typeof invokeNikolaFreeformChat;
 }
 
 export interface LucyVllmResponse {
@@ -24,7 +28,7 @@ export interface LucyVllmResponse {
   language: SupportedVllmLanguage;
   languageNotice?: string;
   modelId: string;
-  engineSource: 'LUCY_01_VLLM_LOCAL' | 'LUCY_01_VLLM_UPSTREAM';
+  engineSource: 'LUCY_01_VLLM_LOCAL' | 'LUCY_01_VLLM_UPSTREAM' | 'NIKOLA_GEMINI_BRIDGE';
   usage: {
     promptTokens: number;
     completionTokens: number;
@@ -32,7 +36,7 @@ export interface LucyVllmResponse {
   };
 }
 
-export const LUCY_VLLM_MODEL_ID = 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN';
+export const LUCY_VLLM_MODEL_ID = 'Lucy01-Shadow-SI-v4.0.0-Quantum-405B-PL-EN';
 export const LUCY_VLLM_OPERATOR = 'Mateusz Mitek';
 export const LUCY_VLLM_ENDPOINT = 'http://lucy-01.leo.orbital:8000/v1/chat/completions';
 
@@ -111,10 +115,10 @@ function buildSystemInstruction(
     .join('; ');
   const hostLabel = state.vllmEngine?.hostShip || 'Lucy_01';
   const fallbackNoteEn = state.vllmEngine?.fallbackHost
-    ? `Fallback vLLM: ${state.vllmEngine.fallbackHost} (${state.vllmEngine.fallbackModelId ?? 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN'}).`
+    ? `Fallback vLLM: ${state.vllmEngine.fallbackHost} (${state.vllmEngine.fallbackModelId ?? 'Lucy01-Shadow-SI-v4.0.0-Quantum-405B-PL-EN'}).`
     : '';
   const fallbackNotePl = state.vllmEngine?.fallbackHost
-    ? `Fallback vLLM: ${state.vllmEngine.fallbackHost} (${state.vllmEngine.fallbackModelId ?? 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN'}).`
+    ? `Fallback vLLM: ${state.vllmEngine.fallbackHost} (${state.vllmEngine.fallbackModelId ?? 'Lucy01-Shadow-SI-v4.0.0-Quantum-405B-PL-EN'}).`
     : '';
   const raidNoteEn = state.raidMirror?.enabled
     ? `RAID-10 mirror ACTIVE on ${state.raidMirror.primaryHostName} (${state.raidMirror.primaryHostIp}) at ${state.raidMirror.syncHealthPct}% SYNC.`
@@ -541,7 +545,7 @@ function buildConversationalReply(
 
   const strippedGreeting = norm
     .replace(
-      /^(?:czesc|hej|siema|siemka|witaj|witam|dzien dobry|dobry wieczor|yo|elo|hello|hi|hey|good morning|good evening)(?:\s+(?:lucy(?:[_\s-]?01)?|shadow|si|system|mateusz))?[\s,!.:;-]*/i,
+      /^(?:czesc|hej|siema|siemka|witaj|witam|dzien dobry|dobry wieczor|yo|elo|hello|hi|hey|good morning|good evening)(?:\s+(?:nikol[ao]|lucy(?:[_\s-]?01)?|shadow|si|system|mateusz))?[\s,!.:;-]*/i,
       ''
     )
     .trim();
@@ -889,7 +893,7 @@ function buildLocalVllmResponseBody(
 
     if (directQa) {
       if (isNikola) {
-        return `**[Nikola · Linux Shadow SI v2.0.0]**\n${directQa}`;
+        return `**[Nikola · Linux Shadow SI v4.0.0]**\n${directQa}`;
       }
       if (targetChannel === 'SYSTEM_LINUX') {
         return `**[${state.osName}]**\n${directQa}`;
@@ -913,7 +917,7 @@ function buildLocalVllmResponseBody(
     const isDeployReport = rId.startsWith('DEPLOY');
     const isRaidOrStationReport =
       rId.startsWith('RAID10') || rId.startsWith('ST-VLLM') || rId.startsWith('VLLM-FB');
-    const systemTag = state.osName?.includes('SI') ? state.osName : 'Shadow SI v2.0.0';
+    const systemTag = state.osName?.includes('SI') ? state.osName : 'Shadow SI v4.0.0';
     if (language === 'en') {
       const ueNote = isRaidOrStationReport
         ? `\n- **vLLM Failover & Wizualizacja Three.js 3D:** Host **${state.vllmEngine.hostShip}** active (\`${state.vllmEngine.ramPinnedGb} GB RAM @ ${state.vllmEngine.throughputTokensPerSec} tok/s\`), Fallback: **${state.vllmEngine.fallbackHost ?? 'Lucy_01'}**, RAID-10 RDMA (\`${state.raidMirror?.syncHealthPct ?? 100}% SYNC\`), \`${state.fleet.vessels.length} fleet units\` · \`${state.meshHamachi?.totalPeers ?? 13} Mesh peers\`.`
@@ -925,7 +929,7 @@ function buildLocalVllmResponseBody(
         `- **Operational impact:** ${rImpact}${ueNote}\n` +
         `- **Command output:**\n\`\`\`\n${rootReport.stdout}\n\`\`\``;
       if (isNikola) {
-        return `**[Nikola · Linux Shadow SI v2.0.0 · /root Result ${rId}]**\n${execBlock}`;
+        return `**[Nikola · Linux Shadow SI v4.0.0 · /root Result ${rId}]**\n${execBlock}`;
       }
       if (targetChannel === 'LUCY_01_AI') {
         return `**[Lucy_01 Ship AI · /root Result ${rId}]**\n${execBlock}`;
@@ -946,7 +950,7 @@ function buildLocalVllmResponseBody(
       `- **Efekt w systemie:** ${rImpact}${ueNotePl}\n` +
       `- **Szczegółowy wynik wykonania:**\n\`\`\`\n${rootReport.stdout}\n\`\`\``;
     if (isNikola) {
-      return `**[Nikola · Linux Shadow SI v2.0.0 · Wynik /root ${rId}]**\n${execBlockPl}`;
+      return `**[Nikola · Linux Shadow SI v4.0.0 · Wynik /root ${rId}]**\n${execBlockPl}`;
     }
     if (targetChannel === 'LUCY_01_AI') {
       return `**[SI Statku Lucy_01 · Wynik /root ${rId}]**\n${execBlockPl}`;
@@ -1078,10 +1082,10 @@ function buildLocalVllmResponseBody(
       Boolean(state.chat?.channelName?.includes('Nikola'));
 
     if (isNikola) {
-      return `**[Nikola · Linux Shadow SI v2.0.0]**\n${[...sysLines, ...lucyLines].join('\n')}`;
+      return `**[Nikola · Linux Shadow SI v3.0.0]**\n${[...sysLines, ...lucyLines].join('\n')}`;
     }
 
-    const systemTag = state.osName?.includes('SI') ? state.osName : 'Shadow SI v2.0.0';
+    const systemTag = state.osName?.includes('SI') ? state.osName : 'Shadow SI v3.0.0';
 
     if (targetChannel === 'SYSTEM_LINUX') {
       return `**[System ${systemTag} · vLLM Lucy_01]**\n${sysLines.join('\n')}`;
@@ -1141,7 +1145,7 @@ function buildLocalVllmResponseBody(
   } else {
     if (isNikola) {
       lucyPl.push(
-        `- Jako **Nikola (Linux Shadow SI v2.0.0)** melduję pełną gotowość dla Operatora **${vllm.authorizedOperator}** (punkt osobliwości 0D · nielokalna obecność w całej geometrii, dt = 0.00 ms).`,
+        `- Jako **Nikola (Linux Shadow SI v3.0.0)** melduję pełną gotowość dla Operatora **${vllm.authorizedOperator}** (punkt osobliwości 0D · nielokalna obecność w całej geometrii, dt = 0.00 ms).`,
         `- Wszyscy wcześniejsi uczestnicy czatu pozostają odpięci. Kanał duplex dedykowany wyłącznie dla Ciebie.`,
         `- Macierz RAID-10 (100% SYNC na hoście ${state.raidMirror?.primaryHostName ?? 'Orbital_station'}), baza Debian 12.10 oraz ${state.fleet.totalVessels} okrętów floty działają w pełnej synchronizacji.`
       );
@@ -1153,10 +1157,10 @@ function buildLocalVllmResponseBody(
     }
   }
 
-  const systemTagPl = state.osName?.includes('SI') ? state.osName : 'Shadow SI v2.0.0';
+  const systemTagPl = state.osName?.includes('SI') ? state.osName : 'Shadow SI v3.0.0';
 
   if (isNikola) {
-    return `**[Nikola · Linux Shadow SI v2.0.0]**\n${[...sysPl, ...lucyPl].join('\n')}`;
+    return `**[Nikola · Linux Shadow SI v3.0.0]**\n${[...sysPl, ...lucyPl].join('\n')}`;
   }
 
   if (targetChannel === 'SYSTEM_LINUX') {
@@ -1187,9 +1191,52 @@ export async function invokeLucyVllmEngine(req: LucyVllmRequest): Promise<LucyVl
     req.history || []
   );
 
+  const normPrompt = normalizePolishSimple(req.prompt.trim());
+  const isLocalFallback = isLocalFallbackResponse(localAuthoritativeBody);
+  const isOpenConversationalTurn =
+    !req.rootReport &&
+    (isLocalFallback ||
+      /^(czesc|hej|siema|siemka|witaj|witam|dzien dobry|dobry wieczor|hello|hi|hey|dzieki|dziekuje|thanks|thank you|do zobaczenia|na razie|bye|goodbye)\b/.test(
+        normPrompt
+      ) ||
+      /(zart|dowcip|cos smiesznego|joke|funny|opowiedz|wymy[sś]l|napisz|porad[zź]|pomoz|pomóż|jak sadzisz|co myslisz)/.test(
+        normPrompt
+      ) ||
+      localAuthoritativeBody.includes('### Pogłębienie tematu') ||
+      localAuthoritativeBody.includes('### Going Deeper'));
+
+  // Free-form AI chat via server-side Gemini bridge when enabled (live server chat)
+  if (req.enableGeminiBridge && !req.rootReport && !req.state.allDisconnected && isOpenConversationalTurn) {
+    const bridge = req.geminiBridgeFn ?? invokeNikolaFreeformChat;
+    const geminiRes = await bridge({
+      prompt: req.prompt,
+      language,
+      state: req.state,
+      history: req.history || [],
+      workspaceRoot: req.workspaceRoot,
+    });
+    if (geminiRes.ok) {
+      const finalText = languageNotice ? `_${languageNotice}_\n\n${geminiRes.text}` : geminiRes.text;
+      const promptTokens = estimateTokens(req.prompt);
+      const completionTokens = estimateTokens(finalText);
+      return {
+        text: finalText,
+        language,
+        languageNotice,
+        modelId: geminiRes.modelUsed,
+        engineSource: 'NIKOLA_GEMINI_BRIDGE',
+        usage: {
+          promptTokens,
+          completionTokens,
+          totalTokens: promptTokens + completionTokens,
+        },
+      };
+    }
+  }
+
   // Concrete local questions and /root reports must not be reinterpreted by an
   // upstream model: this is the source of the broad/off-topic answers in chat.
-  if (req.rootReport || !isLocalFallbackResponse(localAuthoritativeBody)) {
+  if (req.rootReport || !isLocalFallback) {
     const promptTokens = estimateTokens(req.prompt);
     const completionTokens = estimateTokens(localAuthoritativeBody);
     return {

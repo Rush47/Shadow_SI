@@ -9,15 +9,15 @@ import {
   syncShadowSiIsolation,
 } from './shadowSiMigration';
 
-test('createDefaultShadowSiState builds Linux Shadow SI v2.0.0 with all 4 databases and initial procurements', () => {
+test('createDefaultShadowSiState builds Linux Shadow SI v3.0.0 with all 5 databases and initial procurements', () => {
   const now = '2026-12-06T18:36:00.000Z';
   const vessels = createFullLucyFleetVessels(now);
   const si = createDefaultShadowSiState(vessels, 10, now, true);
 
-  assert.equal(si.edition, 'Linux Shadow SI v2.0.0');
-  assert.equal(si.codename, 'SPACETIME_POINT_SINGULARITY_OMNIPRESENT');
+  assert.equal(si.edition, 'Linux Shadow SI v3.0.0');
+  assert.equal(si.codename, 'OMNIPOINT_NEXUS_OPERATOR_VAULT');
   assert.equal(si.migrationStatus, 'DEPLOYED_APEX_SI');
-  assert.equal(si.databases.length, 4);
+  assert.equal(si.databases.length, 5);
   assert.equal(si.procurements.length, 4);
   assert.equal(si.ragContextTokens, 2097152);
   assert.equal(si.reasoningIndexPct, 99.4);

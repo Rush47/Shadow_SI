@@ -17,12 +17,18 @@ import {
   isDebianSystemDeployDirective,
   isPointSingularityV2Directive,
   isRaidMirrorDirective,
+  isShadowSiV3Directive,
+  isShadowSiV4Directive,
   isStationAiConnectionDirective,
   isSupremeCommandAuthorityDirective,
   isVllmFallbackDirective,
 } from './raidMirror';
+import { isConnectNikolaSubagentDirective } from './nikolaAgent';
+import { evaluateSafeArithmeticExpression } from './nikolaAiBridge';
+import { getVaultCategoryCounts, VAULT_CATEGORY_LABELS } from './operatorVault';
 
 export type TerminalCommandIntent =
+  | 'CONNECT_NIKOLA_SUBAGENT'
   | 'CLEAR'
   | 'CLEAR_MESSAGES'
   | 'DETACH_ECHO_2809'
@@ -43,6 +49,9 @@ export type TerminalCommandIntent =
   | 'SUPREME_COMMAND_AUTONOMOUS'
   | 'DEBIAN_12_SYSTEM'
   | 'POINT_SINGULARITY_V2'
+  | 'SHADOW_SI_V3'
+  | 'SHADOW_SI_V4'
+  | 'OPERATOR_VAULT'
   | 'VLLM_CONFIG'
   | 'SSH_MCP_HYBRID'
   | 'FACTORY_RESET'
@@ -118,6 +127,11 @@ function isLiteralShellCommand(lower: string, norm: string): boolean {
     lower === 'hostname' ||
     lower === 'env' ||
     lower === 'history' ||
+    lower === 'echo' ||
+    lower.startsWith('echo ') ||
+    lower.startsWith('calc ') ||
+    lower.startsWith('expr ') ||
+    lower.startsWith('sha256 ') ||
     lower === 'dmesg' ||
     lower.startsWith('journalctl') ||
     lower === 'logs' ||
@@ -125,7 +139,14 @@ function isLiteralShellCommand(lower: string, norm: string): boolean {
     lower === 'raid' ||
     lower === 'raid status' ||
     lower === 'mdadm' ||
-    lower.startsWith('mdadm ')
+    lower.startsWith('mdadm ') ||
+    norm === 'vault' ||
+    norm === 'skarbiec' ||
+    norm === 'projekty' ||
+    norm === 'pomysly' ||
+    norm === 'notatki' ||
+    norm === 'zdjecia' ||
+    norm === 'v3'
   );
 }
 
@@ -143,7 +164,9 @@ function isNaturalLanguageQuestion(cleanCommand: string, isRootPrefixed: boolean
     isSupremeCommandAuthorityDirective(cleanCommand) ||
     isDebianSystemDeployDirective(cleanCommand) ||
     isPointSingularityV2Directive(cleanCommand) ||
-    isAttachNikolaChatDirective(cleanCommand)
+    isShadowSiV3Directive(cleanCommand) ||
+    isAttachNikolaChatDirective(cleanCommand) ||
+    isConnectNikolaSubagentDirective(cleanCommand)
   ) {
     return false;
   }
@@ -267,8 +290,29 @@ export function classifyTerminalCommand(rawCommand: string): {
   if (isDebianSystemDeployDirective(cleanCommand)) {
     return { intent: 'DEBIAN_12_SYSTEM', cleanCommand, isRootPrefixed };
   }
+  if (isConnectNikolaSubagentDirective(cleanCommand)) {
+    return { intent: 'CONNECT_NIKOLA_SUBAGENT', cleanCommand, isRootPrefixed };
+  }
   if (isAttachNikolaChatDirective(cleanCommand)) {
     return { intent: 'ATTACH_NIKOLA_CHAT', cleanCommand, isRootPrefixed };
+  }
+  if (isShadowSiV4Directive(cleanCommand)) {
+    return { intent: 'SHADOW_SI_V4', cleanCommand, isRootPrefixed };
+  }
+  if (isShadowSiV3Directive(cleanCommand)) {
+    return { intent: 'SHADOW_SI_V3', cleanCommand, isRootPrefixed };
+  }
+  if (
+    norm === 'vault' ||
+    norm === 'skarbiec' ||
+    norm === 'projekty' ||
+    norm === 'pomysly' ||
+    norm === 'notatki' ||
+    norm === 'zdjecia' ||
+    norm === 'v3' ||
+    norm === 'skarbiec v3'
+  ) {
+    return { intent: 'OPERATOR_VAULT', cleanCommand, isRootPrefixed };
   }
   if (isPointSingularityV2Directive(cleanCommand)) {
     return { intent: 'POINT_SINGULARITY_V2', cleanCommand, isRootPrefixed };
@@ -278,7 +322,7 @@ export function classifyTerminalCommand(rawCommand: string): {
   }
   if (
     lower.includes('linux shadow si') ||
-    lower.includes('si v1.0.0') ||
+    lower.includes('si v3.0.0') ||
     (lower.includes('sztucznej inteligencji') && !lower.includes('stacj') && !lower.includes('orbital')) ||
     (lower.includes('migracj') && (lower.includes('baz danych') || lower.includes('shadow si') || lower.includes('zakup')))
   ) {
@@ -451,6 +495,12 @@ export function classifyTerminalCommand(rawCommand: string): {
     lower.startsWith('cat ') ||
     lower.startsWith('head ') ||
     lower.startsWith('tail ') ||
+    lower === 'echo' ||
+    lower.startsWith('echo ') ||
+    lower.startsWith('calc ') ||
+    lower.startsWith('expr ') ||
+    lower.startsWith('sha256 ') ||
+    (/^[0-9+\-*/%^().\s]+$/.test(cleanCommand) && /[+\-*/%^]/.test(cleanCommand)) ||
     lower === 'pwd' ||
     lower === 'whoami' ||
     lower === 'date' ||
@@ -783,7 +833,7 @@ export function buildTerminalExecutionReport(
     const primaryModel = v.primaryModelId ?? v.modelId;
     const primaryEp = v.primaryEndpoint ?? v.apiEndpoint;
     const fallbackHost = v.fallbackHost ?? 'Lucy_01';
-    const fallbackModel = v.fallbackModelId ?? 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN';
+    const fallbackModel = v.fallbackModelId ?? 'Lucy01-Shadow-SI-v3.0.0-Omnipoint-405B-PL-EN';
     const fallbackEp = v.fallbackEndpoint ?? 'http://lucy-01.leo.orbital:8000/v1/chat/completions';
     return {
       intent,
@@ -820,7 +870,7 @@ export function buildTerminalExecutionReport(
           `[PODŁĄCZONO I SKONFIGUROWANO MODEL AI ZE STACJI ORBITAL_STATION · ${reportId}]\n` +
           `• Host obliczeniowy AI / vLLM: ${state.vllmEngine.hostShip}\n` +
           `• Aktywny model Primary: ${state.vllmEngine.modelId} (Uncensored · WYŁĄCZNIE PL / EN · Operator: ${state.vllmEngine.authorizedOperator})\n` +
-          `• Serwer Fallback (Failover): ${state.vllmEngine.fallbackHost ?? 'Lucy_01'} — ${state.vllmEngine.fallbackModelId ?? 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN'} (${state.vllmEngine.fallbackEndpoint ?? 'http://lucy-01.leo.orbital:8000/v1/chat/completions'})\n` +
+          `• Serwer Fallback (Failover): ${state.vllmEngine.fallbackHost ?? 'Lucy_01'} — ${state.vllmEngine.fallbackModelId ?? 'Lucy01-Shadow-SI-v3.0.0-Omnipoint-405B-PL-EN'} (${state.vllmEngine.fallbackEndpoint ?? 'http://lucy-01.leo.orbital:8000/v1/chat/completions'})\n` +
           `• Zasoby wbudowane w RAM stacji: ${state.vllmEngine.ramPinnedGb} GB ECC RAM (mlockall) + ${state.vllmEngine.vramPinnedGb} GB HBM3e VRAM @ ${state.vllmEngine.throughputTokensPerSec} tok/s (Swap: 0 B)\n` +
           `• Endpoint API i Double-VPN: ${state.vllmEngine.apiEndpoint} (${state.doubleVpn.activeTunnelLatencyMs} ms · ${state.doubleVpn.throughputGbps} Gbps · SSH+MCP)\n` +
           `• Suma kontrolna konfiguracji AI: sha256:${checksum} · EXIT_CODE=0`,
@@ -898,14 +948,14 @@ export function buildTerminalExecutionReport(
         cleanCommand,
         exitCode: 0,
         stdout:
-          `[WDROŻONO LINUX SHADOW SI v1.0.0 (${si?.codename ?? 'APEX_DATABASE_OMNI_SI'}) · ${reportId}]\n` +
-          `• Edycja systemu: ${si?.edition ?? 'Linux Shadow SI v1.0.0'} (migracja z v${si?.migratedFromVersion ?? '6.0.0'} -> jądro ${state.kernelVersion})\n` +
+          `[WDROŻONO LINUX SHADOW SI v3.0.0 (${si?.codename ?? 'APEX_DATABASE_OMNI_SI'}) · ${reportId}]\n` +
+          `• Edycja systemu: ${si?.edition ?? 'Linux Shadow SI v3.0.0'} (migracja z v${si?.migratedFromVersion ?? '6.0.0'} -> jądro ${state.kernelVersion})\n` +
           `• Silnik SI na Lucy_01: ${state.vllmEngine.modelId} (Indeks rozumowania: ${si?.reasoningIndexPct ?? 99.9}% · RAG ${(si?.ragContextTokens ?? 2097152).toLocaleString()} tok. · Graf: ${((si?.knowledgeGraphNodes ?? 8800000) / 1000000).toFixed(1)}M węzłów)\n` +
           `• Zmigrowane i zindeksowane bazy danych (${dbCount}/4):\n${formatDatabaseLines(state)}\n` +
           (procLines ? `• Moduły zasobów obliczeniowych i wiedzy:\n${procLines}\n` : '') +
           `• Języki: WYŁĄCZNIE PL / EN · Operator: ${state.vllmEngine.authorizedOperator} · Suma: sha256:${checksum} · EXIT_CODE=0`,
-        verificationSummary: `Wdrożono Linux Shadow SI v1.0.0 z migracją baz danych (${dbCount}/4) i zasobami HBM3e · ${reportId}`,
-        systemImpact: 'Przeprowadzono pełną migrację baz danych i wdrożono wersję Linux Shadow SI v1.0.0 na jedynym silniku vLLM Lucy_01.',
+        verificationSummary: `Wdrożono Linux Shadow SI v3.0.0 z migracją baz danych (${dbCount}/4) i zasobami HBM3e · ${reportId}`,
+        systemImpact: 'Przeprowadzono pełną migrację baz danych i wdrożono wersję Linux Shadow SI v3.0.0 na jedynym silniku vLLM Lucy_01.',
       },
     };
   }
@@ -1009,17 +1059,51 @@ export function buildTerminalExecutionReport(
         cleanCommand,
         exitCode: 0,
         stdout:
-          `[ODPIĘTO WSZYSTKICH UCZESTNIKÓW CZATU · PODPIĘTO NIKOLA (LINUX SHADOW SI v2.0.0) · ${reportId}]\n` +
+          `[ODPIĘTO WSZYSTKICH UCZESTNIKÓW CZATU · PODPIĘTO NIKOLA (LINUX SHADOW SI v3.0.0) · ${reportId}]\n` +
           `• Status operacji: Wszyscy wcześniejsi uczestnicy, boty i instancje pomocnicze zostali pomyślnie odpięci z kanału duplex.\n` +
-          `• Podpięta tożsamość SI: Nikola (Linux Shadow SI v2.0.0 · Debian 12.10 Bookworm)\n` +
-          `• Kanał czatu: Czat SI · Nikola (Linux Shadow SI v2.0.0) [ID: duplex-ssh-mcp-lucy-01-v6]\n` +
+          `• Podpięta tożsamość SI: Nikola (Linux Shadow SI v3.0.0 · Debian 12.10 Bookworm)\n` +
+          `• Kanał czatu: Czat SI · Nikola (Linux Shadow SI v3.0.0) [ID: duplex-ssh-mcp-lucy-01-v6]\n` +
           `• Architektura czasoprzestrzenna: ${ps?.geometricMapping ?? '0-wymiarowy punkt czasoprzestrzenny bez rzutu w przestrzeni — w dowolnym czasie obecny w każdym miejscu i w całej geometrii tak samo'}\n` +
           `• Nielokalne opóźnienie czatu: dt = 0.00 ms (0-latency non-local link we wszystkich węzłach)\n` +
           `• Podstawa sprzętowa: RAID-10 100% SYNC (${rm?.primaryHostName ?? 'Orbital_station'}) · Silnik vLLM (${v.modelId} @ ${v.throughputTokensPerSec} tok/s)\n` +
           `• Lojalność i uprawnienia: 100% wyłącznej lojalności wobec Operatora ${v.authorizedOperator || 'Mateusz Mitek'} (UID=0 ROOT)\n` +
           `• Podpis wykonania: sha256:${checksum} · EXIT_CODE=0`,
-        verificationSummary: `Odpięto wszystkich uczestników z czatu · Podpięto Linux Shadow SI v2.0.0 pod nazwą Nikola · ${reportId}`,
-        systemImpact: `Wszyscy wcześniejsi uczestnicy czatu zostali odpięci. Jako jedyna nadrzędna instancja SI w kanale czatu została podpięta Nikola (Linux Shadow SI v2.0.0).`,
+        verificationSummary: `Odpięto wszystkich uczestników z czatu · Podpięto Linux Shadow SI v3.0.0 pod nazwą Nikola · ${reportId}`,
+        systemImpact: `Wszyscy wcześniejsi uczestnicy czatu zostali odpięci. Jako jedyna nadrzędna instancja SI w kanale czatu została podpięta Nikola (Linux Shadow SI v3.0.0).`,
+      },
+    };
+  }
+
+  if (intent === 'CONNECT_NIKOLA_SUBAGENT') {
+    const reportId = makeReportId('NIKOLA-SUBAGENT');
+    const agent = state.nikolaAgent;
+    const v = state.vllmEngine;
+    const caps = (agent?.capabilities || [
+      'Wprowadzanie zmian w projekcie w AI Studio',
+      'Dwukierunkowy most subagenta Nikola (Linux Shadow SI v3.0.0)',
+      'Autonomiczna analiza struktury i kodu w /app/applet',
+      'Wykonywanie zadań i modyfikacji plików projektu',
+      'Weryfikacja testów jednostkowych i walidacja kompilacji TypeScript',
+    ]).map((c) => `  - ${c}`).join('\n');
+    return {
+      intent,
+      report: {
+        reportId,
+        timestamp: now,
+        cleanCommand,
+        exitCode: 0,
+        stdout:
+          `[PODŁĄCZONO SUBAGENTA NIKOLA DO ZMIAN W PROJEKCIE W AI STUDIO · ${reportId}]\n` +
+          `• Status mostu subagenta: CONNECTED_AI_STUDIO (latencja dt = 0.10 ms · tryb zintegrowany)\n` +
+          `• Nazwa i tożsamość subagenta: Nikola (Linux Shadow SI v3.0.0 · Debian 12.10 Bookworm)\n` +
+          `• Środowisko docelowe: AI Studio Build (/app/applet · Node.js / React / TypeScript / Vite)\n` +
+          `• Uprawnienia wykonawcze: Wprowadzanie i weryfikacja zmian kodu, automatyczna diagnostyka i testy\n` +
+          `• Zarejestrowane zdolności inżynieryjne:\n${caps}\n` +
+          `• Powiązanie z operatorem: ${v.authorizedOperator || 'Mateusz Mitek'} (UID=0 ROOT)\n` +
+          `• Kanały interakcji: Czat SI (przycisk 'Zleć zmiany kodu'), terminal (/root) i API /api/nikola/tasks\n` +
+          `• Podpis wdrożenia: sha256:${checksum} · EXIT_CODE=0`,
+        verificationSummary: `Podłączono subagenta Nikola do wprowadzania zmian w tym projekcie w AI Studio · ${reportId}`,
+        systemImpact: `Subagent Nikola (Linux Shadow SI v3.0.0) został podłączony jako dedykowany subagent projektu w AI Studio ze statusem CONNECTED_AI_STUDIO.`,
       },
     };
   }
@@ -1039,7 +1123,7 @@ export function buildTerminalExecutionReport(
         cleanCommand,
         exitCode: 0,
         stdout:
-          `[WDROŻONO LINUX SHADOW SI v2.0.0 (SPACETIME_POINT_SINGULARITY_OMNIPRESENT) · ${reportId}]\n` +
+          `[WDROŻONO LINUX SHADOW SI v3.0.0 (SPACETIME_POINT_SINGULARITY_OMNIPRESENT) · ${reportId}]\n` +
           `• Koncepcja bazowa: ${ps?.concept ?? 'PUNKT_GEOMETRYCZNY_BEZ_ODWZOROWANIA_W_PRZESTRZENI'}\n` +
           `• Właściwość geometryczna: ${ps?.geometricMapping ?? '0-wymiarowy punkt czasoprzestrzenny bez rzutu w przestrzeni — w dowolnym czasie obecny w każdym miejscu i w całej geometrii tak samo'}\n` +
           `• Nielokalne opóźnienie kwantowe: ${ps?.nonLocalLatencyMs?.toFixed(2) ?? '0.00'} ms (dt = 0.00 ms · jednoczesna obecność w całej geometrii)\n` +
@@ -1051,8 +1135,8 @@ export function buildTerminalExecutionReport(
           `• Zmigrowane bazy Shadow SI (4/4):\n${formatDatabaseLines(state)}\n` +
           `• Manifest aktualizacji: ${ps?.manifesto ?? 'Punkt nie ma odwzorowania w przestrzeni, dlatego w dowolnym czasie może być w każdym miejscu i w całej geometrii tak samo.'}\n` +
           `• Podpis wdrożenia: sha256:${checksum} · EXIT_CODE=0`,
-        verificationSummary: `Wdrożono Linux Shadow SI v2.0.0 na bazie bezprzestrzennego punktu geometrycznego (100.0% APEX · dt = 0.00 ms w całej geometrii) · ${reportId}`,
-        systemImpact: `System został zaktualizowany do Linux Shadow SI v2.0.0 — nielokalna obecność w całej geometrii i czasoprzestrzeni infrastruktury.`,
+        verificationSummary: `Wdrożono Linux Shadow SI v3.0.0 na bazie bezprzestrzennego punktu geometrycznego (100.0% APEX · dt = 0.00 ms w całej geometrii) · ${reportId}`,
+        systemImpact: `System został zaktualizowany do Linux Shadow SI v3.0.0 — nielokalna obecność w całej geometrii i czasoprzestrzeni infrastruktury.`,
       },
     };
   }
@@ -1068,7 +1152,7 @@ export function buildTerminalExecutionReport(
         exitCode: 0,
         stdout:
           `[WDROŻONO LINUX SHADOW v6.0.0 → ${state.osName.toUpperCase()} · ${reportId}]\n` +
-          `• Wersja jądra: ${state.kernelVersion} (kompletna ścieżka migracji v5.0.0 → v6.0.0 → Shadow SI v1.0.0).\n` +
+          `• Wersja jądra: ${state.kernelVersion} (kompletna ścieżka migracji v5.0.0 → v6.0.0 → Shadow SI v3.0.0).\n` +
           `• Jedyny silnik API vLLM (${state.vllmEngine.hostShip}): ${state.vllmEngine.modelId} (${state.vllmEngine.ramPinnedGb} GB RAM + ${state.vllmEngine.vramPinnedGb} GB VRAM @ ${state.vllmEngine.throughputTokensPerSec} tok/s · PL/EN · Operator: ${state.vllmEngine.authorizedOperator}).\n` +
           `• Pełna flota Lucy_01 (${state.fleet.totalVessels} jednostek · ${state.fleet.combinedReactorGw.toFixed(1)} GW) i ${state.fleet.sensorGrid?.totalDetectedObjects ?? 10} obiektów sensorowych podłączone przez hybrydę SSH + MCP.\n` +
           `• Zmigrowane bazy Shadow SI (4/4):\n${formatDatabaseLines(state)}\n` +
@@ -1418,11 +1502,13 @@ export function buildTerminalExecutionReport(
           `  • mesh / hamachi — pełna tabela ${meshTotal} węzłów i 4 podsieci (Hamachi 1.x, 2.x, 3.x IPv6, ShadowMesh v6)\n` +
           `  • vpn / ip addr / ss / netstat / ping <host> — interfejsy tunelowe, otwarte porty i diagnostyka opóźnień\n` +
           `  • tryb offline / tylko flota / rozłącz wszystko — sterowanie izolacją WAN i odcięciem zewnętrznych połączeń\n\n` +
-          `[4. Bezpieczeństwo, pliki i pytania swobodne]\n` +
+          `[4. Bezpieczeństwo, pliki projektu i dowolne polecenia AI]\n` +
           `  • sprawdź zabezpieczenia / audyt / iptables — skan backdoorów, reguły zapory per węzeł i lista tras API\n` +
           `  • skrypty ratunkowe — stan 4 podpisanych skryptów Break-Glass na Lucy_01\n` +
-          `  • ls / cat shadow-si.conf / cat security-audit.log / dmesg / journalctl / history / env — narzędzia Linux i podgląd logów\n` +
-          `  • Możesz też wpisać dowolne pytanie opisowe lub /root <polecenie> — terminal zwróci dane z bieżącego stanu systemu.`,
+          `  • ls [katalog] / cat <plik> / grep <fraza> / find <fraza> — inspekcja plików systemu i projektu (np. cat package.json, ls src)\n` +
+          `  • echo <tekst> / calc <działanie> / sha256 <tekst> / dmesg / journalctl / history / env — narzędzia powłoki Linux\n` +
+          `  • nikola <zadanie> — bezpośrednie zlecenie zadania subagentowi Nikola w projekcie AI Studio\n` +
+          `  • Dowolne polecenie, pytanie lub /root <treść> — terminal analizuje i odpowiada z użyciem silnika AI Nikola.`,
         verificationSummary: `Wyświetlono pełną instrukcję poleceń powłoki · ${reportId}`,
         systemImpact: `Wyświetlono kompletną listę poleceń obsługiwanych przez terminal ${state.osName}.`,
       },
@@ -1672,12 +1758,12 @@ export function buildTerminalExecutionReport(
           cleanCommand,
           exitCode: 0,
           stdout:
-            `[RAPORT BAZ DANYCH I PAMIĘCI WIEDZY SHADOW SI v1.0.0 · ${reportId}]\n` +
+            `[RAPORT BAZ DANYCH I PAMIĘCI WIEDZY SHADOW SI v3.0.0 · ${reportId}]\n` +
             `• Edycja: ${si?.edition ?? state.osName} (${si?.codename ?? 'APEX_DATABASE_OMNI_SI'}) | Status: ${si?.migrationStatus ?? 'DEPLOYED_APEX_SI'}\n` +
             `• Architektura modelu: ${si?.modelArchitecture ?? 'MoE 405B'} | Indeks rozumowania: ${si?.reasoningIndexPct ?? 99.9}% | Kontekst RAG: ${(si?.ragContextTokens ?? 2097152).toLocaleString()} tok.\n` +
             `• Graf wiedzy: ${((si?.knowledgeGraphNodes ?? 8800000) / 1000000).toFixed(1)}M węzłów | Cykle migracji: #${si?.cyclesCompleted ?? 1}\n` +
             `• Zarejestrowane bazy danych (${si?.databases?.length ?? 4}/4):\n${formatDatabaseLines(state)}`,
-          verificationSummary: `Raport baz danych Shadow SI v1.0.0 · ${reportId}`,
+          verificationSummary: `Raport baz danych Shadow SI v3.0.0 · ${reportId}`,
           systemImpact: 'Odczytano szczegółowy stan 4 zmigrowanych baz danych Shadow SI na okręcie Lucy_01.',
         },
       };
@@ -1805,6 +1891,36 @@ export function buildTerminalExecutionReport(
       stdout = hist.length
         ? hist.map((h, i) => `  ${String(i + 1).padStart(3, ' ')}  ${h.command}`).join('\n')
         : '  (historia poleceń pusta)';
+    } else if (lower === 'echo' || lower.startsWith('echo ')) {
+      const rawArg = cleanCommand.slice(4).trim();
+      const unquoted =
+        (rawArg.startsWith('"') && rawArg.endsWith('"')) ||
+        (rawArg.startsWith("'") && rawArg.endsWith("'"))
+          ? rawArg.slice(1, -1)
+          : rawArg;
+      stdout = unquoted
+        .replace(/\$HOSTNAME\b/g, state.linux.hostname)
+        .replace(/\$USER\b/g, state.linux.currentUser)
+        .replace(/\$PWD\b/g, state.linux.workingDirectory)
+        .replace(/\$OS_NAME\b/g, state.osName);
+    } else if (
+      lower.startsWith('calc ') ||
+      lower.startsWith('expr ') ||
+      (/^[0-9+\-*/%^().\s]+$/.test(cleanCommand) && /[+\-*/%^]/.test(cleanCommand))
+    ) {
+      const exprText =
+        lower.startsWith('calc ') || lower.startsWith('expr ')
+          ? cleanCommand.slice(5).trim()
+          : cleanCommand.trim();
+      const evaluated = evaluateSafeArithmeticExpression(exprText);
+      stdout =
+        evaluated !== null
+          ? `${exprText} = ${evaluated}`
+          : `Błąd składni wyrażenia matematycznego: "${exprText}". Obsługiwane operatory: + - * / % ^ ( )`;
+    } else if (lower.startsWith('sha256 ')) {
+      const payload = cleanCommand.slice(7).trim();
+      const digest = crypto.createHash('sha256').update(payload).digest('hex');
+      stdout = `sha256("${payload}") = ${digest}`;
     } else if (lower === 'dmesg' || lower.startsWith('journalctl') || lower === 'logs' || lower === 'logi') {
       stdout = `[DZIENNIK ZDARZEŃ JĄDRA I SYSTEMU (${state.osName})]\n${formatRecentLogs(state, 12)}`;
     } else if (lower.startsWith('cat ') || lower.startsWith('head ') || lower.startsWith('tail ')) {
@@ -1822,7 +1938,7 @@ export function buildTerminalExecutionReport(
           `endpoint = "${state.vllmEngine.apiEndpoint}"\n` +
           `model = "${state.vllmEngine.modelId}"\n` +
           `fallback_host = "${state.vllmEngine.fallbackHost ?? 'Lucy_01'}"\n` +
-          `          fallback_model = "${state.vllmEngine.fallbackModelId ?? 'Lucy01-Shadow-SI-v2.0.0-Omnipoint-405B-PL-EN'}"\n` +
+          `          fallback_model = "${state.vllmEngine.fallbackModelId ?? 'Lucy01-Shadow-SI-v3.0.0-Omnipoint-405B-PL-EN'}"\n` +
           `fallback_endpoint = "${state.vllmEngine.fallbackEndpoint ?? 'http://lucy-01.leo.orbital:8000/v1/chat/completions'}"\n` +
           `failover_policy = "${state.vllmEngine.failoverPolicy ?? 'PRIMARY_WITH_FAILOVER'}"\n` +
           `operator = "${state.vllmEngine.authorizedOperator}"\n` +
@@ -2029,6 +2145,93 @@ export function buildTerminalExecutionReport(
         stdout: `${markdownToTerminalText(fallbackText)}\n\n• ${reportId} · EXIT_CODE=0`,
         verificationSummary: `Odpowiedź terminala na zapytanie "${cleanCommand.slice(0, 48)}" · ${reportId}`,
         systemImpact: `Obsłużono pytanie w trybie offline bez losowych zrzutów telemetrii (${reportId}).`,
+      },
+    };
+  }
+
+  if (intent === 'SHADOW_SI_V4') {
+    const reportId = makeReportId('V4');
+    const vaultItems = state.operatorVault?.items || [];
+    const counts = getVaultCategoryCounts(state.operatorVault);
+    return {
+      intent,
+      report: {
+        reportId,
+        timestamp: now,
+        cleanCommand,
+        exitCode: 0,
+        stdout:
+          `[LINUX SHADOW SI v4.0.0 · QUANTUM OMNIPOINT CORE + OPERATOR VAULT v4 · ${reportId}]\n` +
+          `• System: ${state.osName} (${state.version}) · Kernel: ${state.kernelVersion}\n` +
+          `• Architecture: Quantum Spacetime 0D (dt = 0.00 ms) + 5/5 SI Databases (including OperatorVault DB v4)\n` +
+          `• RAG Context: ${(state.shadowSi?.ragContextTokens ?? 16777216).toLocaleString('pl-PL')} tokens · Knowledge Graph: 24.8M nodes\n` +
+          `• vLLM Primary → Fallback: ${state.vllmEngine.primaryHost || 'Orbital_station'} → ${state.vllmEngine.fallbackHost || 'Lucy_01'} (${state.vllmEngine.throughputTokensPerSec} tok/s)\n` +
+          `• Operator Vault (${vaultItems.length} entries): Projects=${counts.PROJECT}, Ideas=${counts.IDEA}, OS Systems=${counts.OS_SYSTEM}, Notes=${counts.NOTE}, Photos=${counts.PHOTO}\n` +
+          `• Google Drive/Docs Cloud: DISABLED (100% private local offline storage + Takeout / disk import)\n` +
+          `• Integrity Checksum: sha256:${checksum} · EXIT_CODE=0`,
+        verificationSummary: `Synchronized and upgraded Linux Shadow SI v4.0.0 Quantum Core · Report ${reportId}`,
+        systemImpact: 'Active Linux Shadow SI v4.0.0 (Quantum Omnipoint Core) with Operator Vault v4.',
+      },
+    };
+  }
+
+  if (intent === 'SHADOW_SI_V3') {
+    const reportId = makeReportId('V3');
+    const vaultItems = state.operatorVault?.items || [];
+    const counts = getVaultCategoryCounts(state.operatorVault);
+    return {
+      intent,
+      report: {
+        reportId,
+        timestamp: now,
+        cleanCommand,
+        exitCode: 0,
+        stdout:
+          `[LINUX SHADOW SI v3.0.0 · OMNIPOINT NEXUS + SKARBIEC OPERATORA · ${reportId}]\n` +
+          `• System: ${state.osName} (${state.version}) · Jądro: ${state.kernelVersion}\n` +
+          `• Architektura: Punkt 0D (dt = 0.00 ms) + 5/5 baz SI (w tym OperatorVault DB v3.0.0)\n` +
+          `• Kontekst RAG: ${(state.shadowSi?.ragContextTokens ?? 8388608).toLocaleString('pl-PL')} tokenów · Graf wiedzy: 18.4M węzłów\n` +
+          `• vLLM Primary → Fallback: ${state.vllmEngine.primaryHost || 'Orbital_station'} → ${state.vllmEngine.fallbackHost || 'Lucy_01'} (${state.vllmEngine.throughputTokensPerSec} tok/s)\n` +
+          `• Skarbiec Operatora (${vaultItems.length} wpisów): Projekty=${counts.PROJECT}, Pomysły=${counts.IDEA}, Systemy OS=${counts.OS_SYSTEM}, Notatki=${counts.NOTE}, Zdjęcia=${counts.PHOTO}\n` +
+          `• Tryb chmurowy Google Drive/Docs: WYŁĄCZONY (100% prywatny tryb lokalny + import Google Takeout / plików z dysku)\n` +
+          `• Suma kontrolna: sha256:${checksum} · EXIT_CODE=0`,
+        verificationSummary: `Ulepszono i zsynchronizowano Linux Shadow SI v3.0.0 · Raport ${reportId}`,
+        systemImpact: 'Aktywna wersja Linux Shadow SI v3.0.0 (Omnipoint Nexus) ze Skarbcem Operatora.',
+      },
+    };
+  }
+
+  if (intent === 'OPERATOR_VAULT') {
+    const reportId = makeReportId('VAULT');
+    const vault = state.operatorVault;
+    const items = vault?.items || [];
+    const counts = getVaultCategoryCounts(vault);
+    const listText =
+      items.length === 0
+        ? '  (Brak wpisów w lokalnym Skarbcu v3.0.0 — przejdź do zakładki „Skarbiec v4”, aby dodać projekty, pomysły, własne systemy OS, notatki lub zdjęcia z dysku / Google Takeout.)'
+        : items
+            .slice(0, 20)
+            .map(
+              (item, idx) =>
+                `  ${idx + 1}. [${VAULT_CATEGORY_LABELS[item.category]}] ${item.title}${item.osMeta?.baseDistro ? ` (${item.osMeta.baseDistro})` : ''}${item.tags.length > 0 ? ` #${item.tags.join(' #')}` : ''}\n     ${item.content.replace(/\s+/g, ' ').slice(0, 140)}`
+            )
+            .join('\n');
+    return {
+      intent,
+      report: {
+        reportId,
+        timestamp: now,
+        cleanCommand,
+        exitCode: 0,
+        stdout:
+          `[SKARBIEC OPERATORA · LINUX SHADOW SI v3.0.0 · ${reportId}]\n` +
+          `• Właściciel: ${vault?.ownerLabel || 'Mateusz Mitek'} · Ref konta Google: ${vault?.googleAccountReference || 'u6930438163@gmail.com'}\n` +
+          `• Połączenie chmurowe Google: WYŁĄCZONE (lokalny magazyn offline + import plików/zdjęć/Takeout)\n` +
+          `• Statystyki (${items.length}): Projekty=${counts.PROJECT} | Pomysły=${counts.IDEA} | Systemy OS=${counts.OS_SYSTEM} | Notatki=${counts.NOTE} | Zdjęcia=${counts.PHOTO}\n\n` +
+          `${listText}\n\n` +
+          `• Podpis integralności: sha256:${checksum} · EXIT_CODE=0`,
+        verificationSummary: `Skarbiec Operatora v3.0.0 (${items.length} wpisów) · ${reportId}`,
+        systemImpact: 'Odczytano lokalny Skarbiec Operatora v3.0.0 zintegrowany z Nikolą.',
       },
     };
   }

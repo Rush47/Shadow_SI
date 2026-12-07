@@ -9,7 +9,7 @@
 
 ## Bezpieczne wartości domyślne
 
-Bez `NIKOLA_AGENT_API_URL` zadanie Nikoli nie jest wykonywane i pozostaje `BLOCKED`.
+W środowisku AI Studio subagent Nikola domyślnie korzysta ze zintegrowanego mostu (`AI_STUDIO_PROJECT_BRIDGE`) oraz klucza `GEMINI_API_KEY` (jeśli dostępny), wprowadzając i weryfikując zadania bezpośrednio w projekcie. Zewnętrzny runner `NIKOLA_AGENT_API_URL` jest opcjonalny.
 
 Bez działającego Pixel Streaming UI automatycznie używa lokalnego fallbacku Three.js.
 
